@@ -1,0 +1,213 @@
+/* ───────────────────────── Performance page ───────────────────────── */
+
+.gauge-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.gauge-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: 16px 18px 14px;
+}
+
+.gauge-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.gauge-value {
+  font-size: 42px;
+  line-height: 1.1;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 6px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-value small {
+  font-size: 16px;
+  color: var(--text-muted);
+  margin-left: 3px;
+}
+
+.gauge-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.gauge-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--heat-3);
+  transition: width 240ms ease;
+}
+
+.gauge-card.mem .gauge-track i {
+  background: var(--state-managed);
+}
+
+.gauge-foot {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.perf-page .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 210px;
+}
+
+.perf-page .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.plan-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.plan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.plan:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.plan.on {
+  border-color: var(--border-focus);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.plan:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+
+.plan-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.perf-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 2px 0;
+}
+
+.perf-field > span {
+  color: var(--text-muted);
+  min-width: 62px;
+}
+
+.perf-field input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.perf-field input[type="number"] {
+  width: 84px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.perf-field b {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-note {
+  margin-top: auto;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+
+.trim-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.trim-row .btn {
+  min-width: 96px;
+}
+
+.perf-status {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.perf-status > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+}
+
+.perf-status span {
+  color: var(--text-muted);
+}
+
+.perf-status b {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+@media (max-width: 1180px) {
+  .perf-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="衡境 Aequalis 徽记">
+  <title>衡境 · Aequalis</title>
+  <!-- 黑色圆角印版 -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="#000000"/>
+
+  <!-- 外圈套准线 -->
+  <circle cx="512" cy="512" r="392" fill="none" stroke="#FFFFFF" stroke-width="4" opacity="0.55"/>
+  <g stroke="#FFFFFF" stroke-width="4" opacity="0.85">
+    <path d="M512 96 V 136"/>
+    <path d="M512 888 V 928"/>
+    <path d="M96 512 H 136"/>
+    <path d="M888 512 H 928"/>
+  </g>
+
+  <!-- 白色印面 -->
+  <circle cx="512" cy="512" r="344" fill="#FFFFFF"/>
+
+  <!-- 中央衬线 Ξ（Xi）：三道横杠，等长，读作队列 / 核心 / 层级 -->
+  <g fill="#000000">
+    <!-- 上横 -->
+    <rect x="362" y="372" width="300" height="46" rx="2"/>
+    <rect x="362" y="358" width="14" height="74" rx="2"/>
+    <rect x="648" y="358" width="14" height="74" rx="2"/>
+    <!-- 中横 -->
+    <rect x="402" y="489" width="220" height="46" rx="2"/>
+    <rect x="402" y="475" width="14" height="74" rx="2"/>
+    <rect x="608" y="475" width="14" height="74" rx="2"/>
+    <!-- 下横 -->
+    <rect x="362" y="606" width="300" height="46" rx="2"/>
+    <rect x="362" y="592" width="14" height="74" rx="2"/>
+    <rect x="648" y="592" width="14" height="74" rx="2"/>
+  </g>
+
+  <!-- 四角 × -->
+  <g stroke="#FFFFFF" stroke-width="5" opacity="0.9" stroke-linecap="round">
+    <path d="M176 176 L 208 208 M 208 176 L 176 208"/>
+    <path d="M816 176 L 848 208 M 848 176 L 816 208"/>
+    <path d="M176 816 L 208 848 M 208 816 L 176 848"/>
+    <path d="M816 816 L 848 848 M 848 816 L 816 848"/>
+  </g>
+
+  <!-- 微排版 -->
+  <g fill="#FFFFFF" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" text-anchor="middle">
+    <text x="512" y="118" font-size="25" letter-spacing="9" opacity="0.92">AEQUALIS</text>
+    <text x="512" y="946" font-size="24" letter-spacing="7" opacity="0.8" font-family="Cascadia Mono, Consolas, monospace">REF. 002</text>
+  </g>
+  <g fill="#FFFFFF" opacity="0.45" font-family="Segoe UI, sans-serif" font-size="19">
+    <text x="124" y="512" transform="rotate(-90 124 512)" text-anchor="middle" letter-spacing="4">CORE → QUEUE → CYCLE</text>
+    <text x="904" y="512" transform="rotate(90 904 512)" text-anchor="middle" letter-spacing="4">BALANCE · AFFINITY · RULE</text>
+  </g>
+</svg>

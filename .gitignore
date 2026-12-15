@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+release/
+*.log
+*.db
+*.db-shm
+*.db-wal

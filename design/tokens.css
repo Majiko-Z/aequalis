@@ -1,0 +1,235 @@
+/*
+ * 衡境 · Aequalis — design tokens v0.1
+ * 与「聆境 · Auralis」共享基座；新增调度语义（核心类型、优先级、状态、热力）。
+ * 单一来源：颜色、字体、间距、圆角、层级与动效。
+ * 实现时通过 Tailwind theme.extend 或 CSS var() 引用，不在组件里写死色值。
+ */
+
+:root {
+  /* Typography — system stack keeps the installer light and Windows-native. */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "Liberation Mono", monospace;
+
+  --text-display-size: 30px;
+  --text-display-line: 36px;
+  --text-display-tracking: -0.045em;
+  --text-title-size: 19px;
+  --text-title-line: 24px;
+  --text-card-size: 15px;
+  --text-card-line: 20px;
+  --text-body-size: 13px;
+  --text-body-line: 20px;
+  --text-secondary-size: 11.5px;
+  --text-secondary-line: 17px;
+  --text-caption-size: 10px;
+  --text-caption-line: 14px;
+  --text-micro-size: 9px;
+  --text-micro-line: 12px;
+
+  /* Spacing — 4px base. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii. */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Layout. */
+  --sidebar-width: 244px;
+  --sidebar-min-width: 226px;
+  --sidebar-rail-width: 76px;
+  --inspector-width: 340px;
+  --inspector-min-width: 300px;
+  --inspector-max-width: 460px;
+  --topbar-height: 64px;
+  --statusbar-height: 40px;
+  --table-header-height: 32px;
+  --row-height: 34px;
+  --row-height-comfort: 40px;
+  --window-min-width: 1100px;
+  --window-min-height: 720px;
+
+  /* Motion. */
+  --ease-standard: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: ease-out;
+  --duration-hover: 140ms;
+  --duration-control: 180ms;
+  --duration-panel: 240ms;
+  --duration-toast: 200ms;
+
+  /* Product accents — theme independent. */
+  --color-iris: #8d7cff;
+  --color-iris-bright: #a99bff;
+  --color-mint: #43e6c8;
+  --color-coral: #ff8b7b;
+  --color-amber: #ffc857;
+  --color-sky: #6fc8ff;
+  --color-pink: #ff92c2;
+  --color-danger: #ff5c7a;
+  --gradient-signature: linear-gradient(118deg, #9c8bff 0%, #7b8dff 46%, #43e6c8 100%);
+
+  /* Topology semantics: P-core = iris, E-core = mint. */
+  --core-p: var(--color-iris);
+  --core-p-soft: rgba(141, 124, 255, .14);
+  --core-p-line: rgba(141, 124, 255, .42);
+  --core-e: var(--color-mint);
+  --core-e-soft: rgba(67, 230, 200, .12);
+  --core-e-line: rgba(67, 230, 200, .38);
+
+  /* Priority scale — chip text color; soft variants are 10–14% fills. */
+  --prio-idle: #6b7689;
+  --prio-below: #6fc8ff;
+  --prio-normal: #a7b1c2;
+  --prio-above: #ffc857;
+  --prio-high: #ff8b7b;
+  --prio-realtime: #ff5c7a;
+
+  /* CPU heat ramp (sequential, always paired with a number). */
+  --heat-1: #2a3342;
+  --heat-2: #3d5a8a;
+  --heat-3: #6fc8ff;
+  --heat-4: #ffc857;
+  --heat-5: #ff8b7b;
+
+  /* Chart series palette (fixed order, colorblind-checked). */
+  --chart-1: #8d7cff;
+  --chart-2: #43e6c8;
+  --chart-3: #6fc8ff;
+  --chart-4: #ffc857;
+}
+
+/* ───────────────────────── Dark (default) ───────────────────────── */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-canvas: #07090d;
+  --bg-app: #0a0d13;
+  --bg-sidebar: #0b0f16;
+  --surface: #111620;
+  --surface-hover: #151b26;
+  --surface-raised: #1a2230;
+  --surface-overlay: rgba(17, 22, 31, .97);
+  --surface-sunken: #0d1219;
+
+  --border: rgba(163, 183, 213, .09);
+  --border-strong: rgba(163, 183, 213, .16);
+  --border-focus: rgba(141, 124, 255, .55);
+
+  --text-primary: #f2f5fa;
+  --text-secondary: #a7b1c2;
+  --text-muted: #6b7689;
+  --text-inverse: #0b0e14;
+
+  --accent: var(--color-iris);
+  --accent-soft: rgba(141, 124, 255, .13);
+  --success: var(--color-mint);
+  --success-soft: rgba(67, 230, 200, .10);
+  --warning: var(--color-amber);
+  --warning-soft: rgba(255, 200, 87, .10);
+  --danger: var(--color-danger);
+  --danger-soft: rgba(255, 92, 122, .08);
+
+  --state-managed: var(--color-iris);
+  --state-managed-soft: rgba(141, 124, 255, .12);
+  --state-applied: var(--color-mint);
+  --state-applied-soft: rgba(67, 230, 200, .10);
+  --state-pending: var(--color-amber);
+  --state-pending-soft: rgba(255, 200, 87, .10);
+  --state-failed: var(--color-danger);
+  --state-failed-soft: rgba(255, 92, 122, .08);
+  --state-locked: #6b7689;
+  --state-locked-soft: rgba(107, 118, 137, .10);
+
+  --shadow-window: 0 40px 120px rgba(0, 0, 0, .72), 0 0 0 1px rgba(255, 255, 255, .055);
+  --shadow-float: 0 18px 48px rgba(0, 0, 0, .38);
+  --shadow-card-hover: 0 14px 34px rgba(0, 0, 0, .24);
+  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px rgba(141, 124, 255, .62);
+}
+
+/* ───────────────────────── Light ───────────────────────── */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-canvas: #f2f4f8;
+  --bg-app: #f7f8fb;
+  --bg-sidebar: #fbfcfe;
+  --surface: #ffffff;
+  --surface-hover: #f4f6fb;
+  --surface-raised: #f0f3f9;
+  --surface-overlay: rgba(255, 255, 255, .98);
+  --surface-sunken: #eef1f7;
+
+  --border: #dfe5ef;
+  --border-strong: #c9d3e2;
+  --border-focus: rgba(101, 87, 232, .55);
+
+  --text-primary: #111722;
+  --text-secondary: #596476;
+  --text-muted: #8792a4;
+  --text-inverse: #ffffff;
+
+  --accent: #6557e8;
+  --accent-soft: rgba(101, 87, 232, .09);
+  --success: #0faf95;
+  --success-soft: rgba(15, 175, 149, .09);
+  --warning: #b57b00;
+  --warning-soft: rgba(181, 123, 0, .09);
+  --danger: #d9365a;
+  --danger-soft: rgba(217, 54, 90, .07);
+
+  --core-p: #6557e8;
+  --core-p-soft: rgba(101, 87, 232, .10);
+  --core-p-line: rgba(101, 87, 232, .38);
+  --core-e: #0faf95;
+  --core-e-soft: rgba(15, 175, 149, .10);
+  --core-e-line: rgba(15, 175, 149, .34);
+
+  --prio-idle: #8792a4;
+  --prio-below: #2b7fb8;
+  --prio-normal: #596476;
+  --prio-above: #a86f00;
+  --prio-high: #c2521f;
+  --prio-realtime: #d9365a;
+
+  --heat-1: #d7dde8;
+  --heat-2: #9db6d8;
+  --heat-3: #3f8ec4;
+  --heat-4: #c98a00;
+  --heat-5: #cf5a35;
+
+  --state-managed: #6557e8;
+  --state-managed-soft: rgba(101, 87, 232, .09);
+  --state-applied: #0faf95;
+  --state-applied-soft: rgba(15, 175, 149, .09);
+  --state-pending: #b57b00;
+  --state-pending-soft: rgba(181, 123, 0, .09);
+  --state-failed: #d9365a;
+  --state-failed-soft: rgba(217, 54, 90, .07);
+  --state-locked: #8792a4;
+  --state-locked-soft: rgba(135, 146, 164, .10);
+
+  --shadow-window: 0 30px 80px rgba(35, 45, 65, .18), 0 0 0 1px rgba(17, 23, 34, .05);
+  --shadow-float: 0 18px 42px rgba(35, 45, 65, .15);
+  --shadow-card-hover: 0 14px 34px rgba(35, 45, 65, .10);
+  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px rgba(101, 87, 232, .5);
+}
+
+/* Utility: priority chip mapping. */
+[data-prio="idle"] { --prio-color: var(--prio-idle); }
+[data-prio="below"] { --prio-color: var(--prio-below); }
+[data-prio="normal"] { --prio-color: var(--prio-normal); }
+[data-prio="above"] { --prio-color: var(--prio-above); }
+[data-prio="high"] { --prio-color: var(--prio-high); }
+[data-prio="realtime"] { --prio-color: var(--prio-realtime); }

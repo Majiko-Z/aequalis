@@ -1,0 +1,28 @@
+[package]
+name = "aequalis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "aequalis_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Enabled explicitly for production builds:
+#   cargo build --release -p aequalis --features custom-protocol
+# `tauri dev` intentionally runs without it so the Vite server is used.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+aequalis-client = { path = "../crates/aequalis-client" }
+aequalis-ipc = { path = "../crates/aequalis-ipc" }
+aequalis-win = { path = "../crates/aequalis-win" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.12.4", features = ["tray-icon", "image-png"] }
+windows.workspace = true
+winreg = "0.56"

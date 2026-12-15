@@ -1,0 +1,8 @@
+[package]
+name = "aequalis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aequalis-ipc = { path = "../aequalis-ipc" }

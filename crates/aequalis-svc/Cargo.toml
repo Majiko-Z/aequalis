@@ -1,0 +1,19 @@
+[package]
+name = "aequalis-svc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aequalis-svc"
+path = "src/main.rs"
+
+[dependencies]
+aequalis-core = { path = "../aequalis-core" }
+aequalis-ipc = { path = "../aequalis-ipc" }
+aequalis-store = { path = "../aequalis-store" }
+aequalis-win = { path = "../aequalis-win" }
+serde.workspace = true
+serde_json.workspace = true
+windows.workspace = true
+windows-service = "0.7"

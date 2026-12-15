@@ -1,0 +1,10 @@
+[package]
+name = "aequalis-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aequalis-ipc = { path = "../aequalis-ipc" }
+thiserror.workspace = true
+windows.workspace = true

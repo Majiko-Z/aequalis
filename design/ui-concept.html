@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>衡境 Aequalis — UI 概念稿</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body-size);
+    line-height: var(--text-body-line);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .ico { width: 16px; height: 16px; flex: none; }
+
+  .app {
+    width: 1600px; height: 1000px;
+    display: grid; grid-template-columns: var(--sidebar-width) 1fr;
+    background: var(--bg-app);
+    overflow: hidden;
+  }
+
+  /* ───────── Sidebar ───────── */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    padding: 0 12px;
+    min-height: 0;
+  }
+  .brand { height: 72px; display: flex; align-items: center; gap: 10px; padding: 0 8px; }
+  .brand img { width: 34px; height: 34px; border-radius: 9px; display: block; }
+  .brand-zh { font-size: 15px; font-weight: 600; letter-spacing: .01em; line-height: 16px; }
+  .brand-en { font-size: 7.5px; letter-spacing: .3em; color: var(--text-muted); margin-top: 3px; }
+
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    height: 38px; display: flex; align-items: center; gap: 10px;
+    padding: 0 10px; border-radius: 8px; position: relative;
+    color: var(--text-secondary); font-size: 13px;
+  }
+  .nav-item .ico { opacity: .78; }
+  .nav-item .count { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+  .nav-item.active { background: var(--accent-soft); color: var(--text-primary); }
+  .nav-item.active::before {
+    content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px;
+    width: 2px; border-radius: 2px; background: var(--accent);
+  }
+  .nav-item.active .ico { opacity: 1; color: var(--accent); }
+
+  .side-label {
+    font-size: 9px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--text-muted); padding: 20px 10px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .side-label .plus { color: var(--text-muted); }
+
+  .sub-item {
+    height: 32px; display: flex; align-items: center; gap: 9px;
+    padding: 0 10px; border-radius: 7px; font-size: 12px; color: var(--text-secondary);
+  }
+  .sub-item .count { margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+  .swatch { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .swatch.hot { background: var(--color-coral); box-shadow: 0 0 0 3px rgba(255,139,123,.10); }
+  .swatch.rule { background: var(--color-iris); box-shadow: 0 0 0 3px rgba(141,124,255,.10); }
+  .swatch.lock { background: var(--state-locked); }
+  .swatch.deny { background: var(--color-amber); box-shadow: 0 0 0 3px rgba(255,200,87,.10); }
+
+  .side-foot { margin-top: auto; padding-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .svc-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 12px 12px 11px;
+  }
+  .svc-top { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text-primary); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); flex: none; }
+  .dot.amber { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+  .dot.red { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+  .svc-meta { margin-top: 7px; font-size: 10px; color: var(--text-muted); display: flex; justify-content: space-between; }
+  .bar { height: 3px; border-radius: 2px; background: var(--surface-raised); margin-top: 9px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 42%; background: var(--gradient-signature); border-radius: 2px; }
+
+  .user { display: flex; align-items: center; gap: 9px; padding: 4px 8px; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex: none;
+    background: linear-gradient(140deg, #43e6c8, #8d7cff);
+    color: #06121a; font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .user-name { font-size: 11.5px; }
+  .user-sub { font-size: 9.5px; color: var(--text-muted); }
+  .user .ico { margin-left: auto; color: var(--text-muted); }
+
+  /* ───────── Main grid ───────── */
+  .main { display: grid; grid-template-rows: var(--topbar-height) 1fr var(--statusbar-height); min-width: 0; position: relative; }
+
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 22px; border-bottom: 1px solid var(--border);
+  }
+  .search {
+    flex: 1; max-width: 520px; height: 36px;
+    border: 1px solid var(--border); border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    display: flex; align-items: center; gap: 9px; padding: 0 14px;
+    color: var(--text-muted); font-size: 12px;
+  }
+  .search kbd {
+    margin-left: auto; font-family: var(--font-mono); font-size: 9.5px;
+    color: var(--text-muted); border: 1px solid var(--border-strong);
+    border-radius: 5px; padding: 1px 5px; letter-spacing: .04em;
+  }
+  .pill {
+    height: 30px; border: 1px solid var(--border); border-radius: var(--radius-pill);
+    background: var(--surface); display: flex; align-items: center; gap: 7px;
+    padding: 0 11px; font-size: 11px; color: var(--text-secondary); white-space: nowrap;
+  }
+  .pill b { font-weight: 500; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; }
+  .pill.alert { color: var(--warning); border-color: rgba(255,200,87,.24); background: var(--warning-soft); }
+  .btn {
+    height: 32px; border-radius: var(--radius-sm); padding: 0 13px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    font-size: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary);
+  }
+  .btn.ghost-danger { color: var(--danger); border-color: rgba(255,92,122,.26); background: var(--danger-soft); }
+  .btn.primary { background: #b9a8ff; color: #0b0e14; border-color: transparent; font-weight: 600; }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center; color: var(--text-secondary);
+    background: var(--surface);
+  }
+  .avatar-sm { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(140deg,#43e6c8,#8d7cff); color: #06121a; font-size: 10px; font-weight: 700; display:flex; align-items:center; justify-content:center; }
+
+  /* ───────── Content ───────── */
+  .content { display: grid; grid-template-columns: 1fr var(--inspector-width); min-height: 0; }
+  .page { padding: 20px 24px 8px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+
+  .eyebrow { font-size: 10.5px; color: var(--text-muted); letter-spacing: .04em; }
+  .page-head { display: flex; align-items: flex-start; gap: 14px; margin-top: 2px; }
+  .page-title { display: flex; align-items: baseline; gap: 10px; }
+  h1 { margin: 0; font-size: 30px; line-height: 36px; letter-spacing: -.045em; font-weight: 600; }
+  .count-badge {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em;
+    color: var(--text-secondary); border: 1px solid var(--border-strong);
+    border-radius: 5px; padding: 2px 6px; background: var(--surface);
+  }
+  .page-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
+  .page-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+  .toolbar { display: flex; align-items: center; gap: 6px; margin-top: 16px; }
+  .chip-filter {
+    height: 28px; border-radius: var(--radius-pill); padding: 0 11px;
+    border: 1px solid var(--border); background: var(--surface);
+    font-size: 11px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 7px;
+  }
+  .chip-filter .n { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+  .chip-filter.on { background: var(--accent-soft); border-color: rgba(141,124,255,.32); color: var(--text-primary); }
+  .chip-filter.on .n { color: var(--color-iris-bright); }
+  .toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .mini-btn {
+    height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-secondary); font-size: 11px;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .mini-btn.on { color: var(--text-primary); border-color: var(--border-strong); background: var(--surface-raised); }
+
+  /* ───────── Table ───────── */
+  .table { margin-top: 12px; display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
+  .thead, .trow {
+    display: grid;
+    grid-template-columns: minmax(248px, 1fr) 60px 92px 82px 96px 112px 96px 92px;
+    align-items: center;
+    column-gap: 4px;
+  }
+  .thead {
+    height: var(--table-header-height); border-bottom: 1px solid var(--border);
+    font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-muted);
+  }
+  .thead > span:not(:first-child) { justify-self: end; }
+  .thead > span.c { justify-self: center; }
+  .trow {
+    height: 38px; border-bottom: 1px solid rgba(163,183,213,.045);
+    font-size: 12.5px; position: relative;
+  }
+  .trow:hover { background: rgba(163,183,213,.025); }
+  .trow.selected { background: var(--surface-hover); }
+  .trow.selected::before {
+    content: ""; position: absolute; left: -24px; top: 6px; bottom: 6px;
+    width: 2px; border-radius: 2px; background: var(--accent);
+  }
+  .cell { min-width: 0; }
+  .cell.r { justify-self: end; text-align: right; }
+  .cell.c { justify-self: center; }
+
+  .proc { display: flex; align-items: center; gap: 9px; min-width: 0; padding-left: 2px; }
+  .picon {
+    width: 24px; height: 24px; border-radius: 6px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; letter-spacing: -.02em;
+    background: rgba(163,183,213,.08); color: var(--text-secondary);
+    border: 1px solid rgba(163,183,213,.10);
+  }
+  .picon.chrome { background: rgba(111,200,255,.13); color: #8fd2ff; border-color: rgba(111,200,255,.18); }
+  .picon.code { background: rgba(111,200,255,.13); color: #8fd2ff; border-color: rgba(111,200,255,.18); }
+  .picon.game { background: rgba(255,139,123,.14); color: #ffb0a3; border-color: rgba(255,139,123,.20); }
+  .picon.discord { background: rgba(141,124,255,.14); color: #b3a8ff; border-color: rgba(141,124,255,.20); }
+  .picon.java { background: rgba(255,200,87,.12); color: #ffd88a; border-color: rgba(255,200,87,.18); }
+  .picon.ms { background: rgba(67,230,200,.10); color: #8ff3df; border-color: rgba(67,230,200,.16); }
+  .pname { min-width: 0; }
+  .pname b { display: block; font-weight: 500; font-size: 12.5px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pname span { display: block; font-size: 9.5px; line-height: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .managed-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--state-managed); flex: none; margin-left: -3px; }
+
+  .cpu-cell { display: flex; align-items: center; gap: 7px; justify-content: flex-end; }
+  .cpu-bar { width: 34px; height: 3px; border-radius: 2px; background: var(--surface-raised); overflow: hidden; flex: none; }
+  .cpu-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--heat-3); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .muted { color: var(--text-muted); }
+  .sub { font-size: 10.5px; color: var(--text-secondary); }
+
+  .prio {
+    height: 20px; padding: 0 8px; border-radius: var(--radius-pill);
+    font-size: 10.5px; display: inline-flex; align-items: center; gap: 5px;
+    color: var(--prio-color, var(--text-secondary));
+    background: color-mix(in srgb, var(--prio-color, var(--text-secondary)) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--prio-color, var(--text-secondary)) 24%, transparent);
+  }
+  .prio::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .8; }
+
+  .aff { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-secondary); }
+  .aff i { width: 5px; height: 5px; border-radius: 1.5px; flex: none; }
+  .aff i.p { background: var(--core-p); }
+  .aff i.e { background: var(--core-e); }
+  .aff i.n { background: var(--text-muted); opacity: .5; }
+
+  .rule-chip {
+    height: 20px; padding: 0 7px; border-radius: 6px; font-size: 10px;
+    border: 1px solid rgba(141,124,255,.22); background: rgba(141,124,255,.09);
+    color: #c3b9ff; display: inline-flex; align-items: center; gap: 5px;
+    max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .rule-chip.neutral { border-color: var(--border); background: var(--surface); color: var(--text-muted); }
+
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-secondary); justify-self: end; }
+  .state .d { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .state.managed .d { background: var(--state-managed); }
+  .state.drift .d { background: var(--state-pending); }
+  .state.pending .d { background: var(--state-pending); }
+  .state.locked .d { background: var(--state-locked); }
+  .state.denied .d { background: var(--state-failed); }
+  .state .ico { width: 11px; height: 11px; }
+  .state.locked { color: var(--text-muted); }
+
+  .group-row {
+    height: 30px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: 10.5px;
+  }
+  .group-row .ico { width: 12px; height: 12px; color: var(--text-muted); }
+  .group-row b { font-weight: 500; color: var(--text-primary); }
+  .group-row .g-meta { margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+
+  .table-foot {
+    display: flex; align-items: center; gap: 8px;
+    height: 26px; border-top: 1px solid var(--border);
+    font-size: 9.5px; color: var(--text-muted); flex: none;
+  }
+  .table-foot .right { margin-left: auto; font-family: var(--font-mono); font-size: 9px; }
+
+  /* ───────── Inspector ───────── */
+  .inspector {
+    border-left: 1px solid var(--border); background: var(--bg-sidebar);
+    padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 13px;
+    min-height: 0; overflow: hidden;
+  }
+  .ins-head { display: flex; align-items: flex-start; gap: 10px; }
+  .ins-head .picon { width: 38px; height: 38px; border-radius: 9px; font-size: 13px; }
+  .ins-title { font-size: 14px; font-weight: 600; line-height: 18px; }
+  .ins-sub { font-size: 10px; color: var(--text-muted); line-height: 13px; margin-top: 3px; }
+  .verified { color: var(--success); }
+  .ins-close { margin-left: auto; color: var(--text-muted); }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 11px 12px; }
+  .live-top { display: flex; align-items: baseline; gap: 6px; }
+  .live-cpu { font-family: var(--font-mono); font-size: 20px; letter-spacing: -.04em; line-height: 22px; }
+  .live-top .unit { font-size: 10px; color: var(--text-muted); }
+  .live-top .tag { margin-left: auto; font-size: 9px; color: var(--text-muted); font-family: var(--font-mono); }
+  .spark { margin: 8px 0 6px; display: block; width: 100%; height: 42px; }
+  .live-meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .live-meta div { font-size: 9.5px; color: var(--text-muted); }
+  .live-meta b { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); font-weight: 500; margin-top: 2px; }
+
+  .sec-title { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+  .sec-title .hint { margin-left: auto; font-size: 9.5px; color: var(--text-muted); }
+
+  .seg { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 2px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 9px; margin-top: 7px; }
+  .seg button { height: 25px; border-radius: 7px; font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
+  .seg button.on { background: rgba(255,139,123,.14); color: var(--prio-high); box-shadow: inset 0 0 0 1px rgba(255,139,123,.28); }
+
+  .aff-group { margin-top: 8px; }
+  .aff-label { display: flex; align-items: center; gap: 6px; font-size: 9.5px; color: var(--text-muted); margin-bottom: 5px; }
+  .aff-label .k { font-family: var(--font-mono); font-size: 9px; }
+  .cpu-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+  .cpu {
+    height: 38px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-sunken); position: relative; overflow: hidden;
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 5px;
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
+  }
+  .cpu i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--heat-1); }
+  .cpu.on { border-color: var(--core-p-line); background: var(--core-p-soft); color: var(--text-primary); }
+  .cpu.on i { background: var(--core-p); opacity: .75; }
+  .cpu.e.on { border-color: var(--core-e-line); background: var(--core-e-soft); }
+  .cpu.e.on i { background: var(--core-e); }
+  .warn {
+    margin-top: 8px; display: flex; gap: 7px; align-items: flex-start;
+    font-size: 9.5px; line-height: 14px; color: var(--color-amber);
+    background: rgba(255,200,87,.07); border: 1px solid rgba(255,200,87,.16);
+    border-radius: 7px; padding: 7px 8px;
+  }
+  .warn .ico { width: 12px; height: 12px; margin-top: 1px; }
+
+  .row-line { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 10.5px; color: var(--text-secondary); }
+  .row-line .label { width: 58px; color: var(--text-muted); flex: none; }
+  .switch { width: 30px; height: 17px; border-radius: 999px; background: var(--surface-raised); border: 1px solid var(--border-strong); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--text-muted); }
+  .switch.on { background: rgba(67,230,200,.22); border-color: rgba(67,230,200,.4); }
+  .switch.on::after { left: 15px; background: var(--success); }
+  .mini-select { margin-left: auto; font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; background: var(--surface-sunken); display: inline-flex; align-items: center; gap: 5px; }
+
+  .rule-card { margin-top: 7px; border: 1px solid rgba(141,124,255,.2); background: rgba(141,124,255,.06); border-radius: 9px; padding: 9px 10px; }
+  .rule-card .t { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #cfc6ff; }
+  .rule-card .a { margin-top: 4px; font-size: 9.5px; color: var(--text-secondary); }
+  .rule-card .a span { margin-right: 6px; }
+  .rule-card .a span::before { content: "·"; margin-right: 6px; color: var(--text-muted); }
+  .rule-card .a span:first-child::before { content: none; }
+
+  .hist { margin-top: 6px; display: flex; flex-direction: column; }
+  .hist-row { display: flex; align-items: center; gap: 7px; height: 28px; border-bottom: 1px solid rgba(163,183,213,.05); font-size: 10px; }
+  .hist-row:last-child { border-bottom: 0; }
+  .hist-row .tm { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); width: 34px; flex: none; }
+  .hist-row .ch { color: var(--text-secondary); }
+  .hist-row .ch b { color: var(--text-primary); font-weight: 500; font-family: var(--font-mono); font-size: 9.5px; }
+  .hist-row .undo { margin-left: auto; color: var(--color-iris-bright); font-size: 9.5px; }
+
+  .danger-row { display: flex; gap: 6px; margin-top: 8px; }
+  .danger-btn { flex: 1; height: 28px; border-radius: 7px; border: 1px solid rgba(255,92,122,.2); background: var(--danger-soft); color: #ff9fb2; font-size: 10px; }
+  .ghost-btn { flex: 1; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); font-size: 10px; }
+
+  .spacer { flex: 1; }
+  .ins-foot { font-size: 9px; color: var(--text-muted); line-height: 14px; display: flex; gap: 6px; align-items: flex-start; }
+
+  /* ───────── Toast ───────── */
+  .toast {
+    position: absolute; bottom: 54px; right: 362px;
+    width: 322px; background: var(--surface-raised);
+    border: 1px solid var(--border-strong); border-radius: 11px;
+    box-shadow: var(--shadow-float); padding: 11px 12px;
+    display: flex; gap: 9px; align-items: flex-start;
+  }
+  .toast .tick { width: 16px; height: 16px; border-radius: 50%; background: var(--success-soft); color: var(--success); display: flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
+  .toast .tt { font-size: 11px; }
+  .toast .td { font-size: 9.5px; color: var(--text-muted); margin-top: 2px; }
+  .toast .undo { margin-left: auto; color: var(--color-iris-bright); font-size: 10px; white-space: nowrap; }
+
+  /* ───────── Status bar ───────── */
+  .statusbar {
+    border-top: 1px solid var(--border); background: var(--bg-sidebar);
+    display: flex; align-items: center; gap: 14px; padding: 0 18px;
+    font-size: 10px; color: var(--text-muted);
+  }
+  .statusbar .item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .statusbar .sep { width: 1px; height: 12px; background: var(--border-strong); }
+  .statusbar b { color: var(--text-secondary); font-weight: 500; font-family: var(--font-mono); font-size: 10px; }
+  .statusbar .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .statusbar .last { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+  .statusbar .last .undo { color: var(--color-iris-bright); }
+  .restore-all {
+    height: 24px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid rgba(255,92,122,.24); background: var(--danger-soft);
+    color: #ff9fb2; font-size: 10px; display: inline-flex; align-items: center; gap: 5px;
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.3 10.3 L13.4 13.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2"/></g></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.2 H13"/><path d="M3 8 H13"/><path d="M3 11.8 H10"/></g></symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.9 L13 3.7 V8 c0 3.1-2.1 5.2-5 6.2-2.9-1-5-3.1-5-6.2V3.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 8 L7.3 9.5 L10.4 6.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 5 H14"/><path d="M2 11 H14"/></g><circle cx="6" cy="5" r="1.8" fill="var(--bg-sidebar)" stroke="currentColor" stroke-width="1.3"/><circle cx="10.5" cy="11" r="1.8" fill="var(--bg-sidebar)" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 16 16"><path d="M1.6 9 H4.4 L6 4.4 L8.3 12.2 L10.2 7 L11.6 9 H14.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.8 V8.2 L10.2 9.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 16 16"><path d="M4 6.2 L8 10.2 L12 6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 16 16"><path d="M6.2 4 L10.2 8 L6.2 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.3"/><g stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M8 1.8 V3.4"/><path d="M8 12.6 V14.2"/><path d="M1.8 8 H3.4"/><path d="M12.6 8 H14.2"/><path d="M3.6 3.6 L4.8 4.8"/><path d="M11.2 11.2 L12.4 12.4"/><path d="M12.4 3.6 L11.2 4.8"/><path d="M4.8 11.2 L3.6 12.4"/></g></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3 V13 M3 8 H13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.2 L14 13 H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6 V9.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".8" fill="currentColor"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.6" y="7" width="8.8" height="6.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.8 7 V5.2 a2.2 2.2 0 0 1 4.4 0 V7" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5.6 3.4 V12.6"/><path d="M10.4 3.4 V12.6"/></g></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.4 4.4 L2.8 7 L5.4 9.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7 H9.2 a3.6 3.6 0 0 1 0 7.2 H7.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.6 8.4 L6.4 11.2 L12.4 4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 16 16"><rect x="4.4" y="4.4" width="7.2" height="7.2" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><g stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M6 2 V3.6 M10 2 V3.6 M6 12.4 V14 M10 12.4 V14 M2 6 H3.6 M2 10 H3.6 M12.4 6 H14 M12.4 10 H14"/></g></symbol>
+    <symbol id="i-columns" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.2" y="3" width="11.6" height="10" rx="1.6"/><path d="M6.4 3 V13 M9.8 3 V13"/></g></symbol>
+    <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2.4 L14 5.4 L8 8.4 L2 5.4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2.4 8.6 L8 11.4 L13.6 8.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2.4 11.4 L8 14.2 L13.6 11.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- ───────────── Sidebar ───────────── -->
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="logo.svg" alt="衡境 Aequalis">
+      <div>
+        <div class="brand-zh">衡境</div>
+        <div class="brand-en">AEQUALIS</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <a class="nav-item"><svg class="ico"><use href="#i-grid"/></svg>总览</a>
+      <a class="nav-item active"><svg class="ico"><use href="#i-list"/></svg>进程<span class="count">214</span></a>
+      <a class="nav-item"><svg class="ico"><use href="#i-shield"/></svg>规则<span class="count">8</span></a>
+      <a class="nav-item"><svg class="ico"><use href="#i-sliders"/></svg>自动化</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-activity"/></svg>性能</a>
+      <a class="nav-item"><svg class="ico"><use href="#i-clock"/></svg>事件<span class="count">23</span></a>
+    </nav>
+
+    <div class="side-label"><span>快速视图</span><span class="plus">+</span></div>
+    <div class="nav">
+      <a class="sub-item"><i class="swatch hot"></i>高占用<span class="count">12</span></a>
+      <a class="sub-item"><i class="swatch rule"></i>有规则<span class="count">6</span></a>
+      <a class="sub-item"><i class="swatch lock"></i>受保护<span class="count">5</span></a>
+      <a class="sub-item"><i class="swatch deny"></i>拒绝访问<span class="count">3</span></a>
+    </div>
+
+    <div class="side-label"><span>场景预设</span></div>
+    <div class="nav">
+      <a class="sub-item"><i class="swatch rule"></i>游戏 · 只用 P 核</a>
+      <a class="sub-item"><i class="swatch rule"></i>创作 · 编译限核</a>
+    </div>
+
+    <div class="side-foot">
+      <div class="svc-card">
+        <div class="svc-top"><i class="dot"></i>守护运行中<span class="mono" style="margin-left:auto;font-size:9px;color:var(--text-muted)">v0.1.0</span></div>
+        <div class="svc-meta"><span>采样 1 Hz</span><span class="mono">0.4% · 38 MB</span></div>
+        <div class="svc-meta"><span>已托管 8</span><span>ProBalance 压制 2</span></div>
+        <div class="svc-meta"><span>今日调整 23</span><span>撤销栈 3</span></div>
+      </div>
+      <div class="user">
+        <div class="avatar">YH</div>
+        <div>
+          <div class="user-name">Yao Hui</div>
+          <div class="user-sub">本地账户 · 管理员</div>
+        </div>
+        <svg class="ico"><use href="#i-gear"/></svg>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ───────────── Main ───────────── -->
+  <div class="main">
+    <header class="topbar">
+      <div class="search">
+        <svg class="ico"><use href="#i-search"/></svg>
+        搜索进程、规则或命令…
+        <kbd>Ctrl K</kbd>
+      </div>
+      <div class="pill"><i class="dot"></i>响应性 <b>p95 12 ms</b></div>
+      <div class="pill">CPU <b>42%</b></div>
+      <button class="btn">暂停自动化</button>
+      <button class="icon-btn"><svg class="ico"><use href="#i-gear"/></svg></button>
+      <div class="avatar-sm">YH</div>
+    </header>
+
+    <div class="content">
+      <section class="page">
+        <div class="eyebrow">— 工作台 / 进程</div>
+        <div class="page-head">
+          <div>
+            <div class="page-title">
+              <h1>进程</h1>
+              <span class="count-badge">214 PROCESSES</span>
+            </div>
+            <p class="page-sub">按名字、路径或发布者找到它；改优先级、绑核心、钉成规则。所有改动都能撤回。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn">导入规则</button>
+            <button class="btn primary"><svg class="ico" style="width:13px;height:13px"><use href="#i-plus"/></svg>新建规则</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button class="chip-filter on">全部<span class="n">214</span></button>
+          <button class="chip-filter">受管<span class="n">8</span></button>
+          <button class="chip-filter">高占用<span class="n">12</span></button>
+          <button class="chip-filter">有规则<span class="n">6</span></button>
+          <button class="chip-filter">拒绝访问<span class="n">3</span></button>
+          <button class="chip-filter">受保护<span class="n">5</span></button>
+          <div class="toolbar-right">
+            <button class="mini-btn on"><svg class="ico" style="width:12px;height:12px"><use href="#i-layers"/></svg>按应用</button>
+            <button class="mini-btn"><svg class="ico" style="width:12px;height:12px"><use href="#i-columns"/></svg></button>
+            <button class="mini-btn">1 Hz<svg class="ico" style="width:11px;height:11px"><use href="#i-chevron-down"/></svg></button>
+          </div>
+        </div>
+
+        <div class="table">
+          <div class="thead">
+            <span>进程</span>
+            <span class="c">PID</span>
+            <span>CPU</span>
+            <span>内存</span>
+            <span class="c">优先级</span>
+            <span class="c">亲和性</span>
+            <span class="c">规则</span>
+            <span>状态</span>
+          </div>
+
+          <div class="group-row">
+            <svg class="ico"><use href="#i-chevron-down"/></svg>
+            <b>Chrome</b><span class="muted">·</span><span>Google LLC</span>
+            <span class="muted">· 14 个进程</span>
+            <span class="g-meta">合计 12.4% · 4.1 GB</span>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon chrome">C</div><div class="pname"><b>chrome.exe</b><span>Google LLC · 已签名</span></div></div>
+            <div class="cell c num muted">4412</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:66%"></i></span><span class="num">8.2%</span></div>
+            <div class="cell r num muted">1.4 GB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>0–15</span></div>
+            <div class="cell c"><span class="rule-chip">浏览器</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon chrome">C</div><div class="pname"><b>chrome.exe</b><span>Google LLC · 已签名</span></div></div>
+            <div class="cell c num muted">4890</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:34%"></i></span><span class="num">4.2%</span></div>
+            <div class="cell r num muted">620 MB</div>
+            <div class="cell c"><span class="prio" data-prio="below">低于正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>0–15</span></div>
+            <div class="cell c"><span class="rule-chip">浏览器</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon code">&lt;&gt;</div><div class="pname"><b>Code.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">6120</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:49%"></i></span><span class="num">6.1%</span></div>
+            <div class="cell r num muted">980 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip neutral">—</span></div>
+            <div class="state"><i class="d" style="background:var(--border-strong)"></i>—</div>
+          </div>
+
+          <div class="trow selected">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon game">E</div><div class="pname"><b>EscapeFromTarkov.exe</b><span>Battlestate Games · 已签名</span></div></div>
+            <div class="cell c num muted">8832</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:86%;background:var(--heat-4)"></i></span><span class="num">18.6%</span></div>
+            <div class="cell r num muted">6.8 GB</div>
+            <div class="cell c"><span class="prio" data-prio="high">高</span></div>
+            <div class="cell c"><span class="aff"><i class="p"></i>0–5</span></div>
+            <div class="cell c"><span class="rule-chip">竞技：只用 P 核</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon discord">D</div><div class="pname"><b>Discord.exe</b><span>Discord Inc. · 已签名</span></div></div>
+            <div class="cell c num muted">7340</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:27%"></i></span><span class="num">3.4%</span></div>
+            <div class="cell r num muted">620 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip">语音</span></div>
+            <div class="state drift"><i class="d"></i>外部修改</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon java">J</div><div class="pname"><b>javaw.exe</b><span>Eclipse Adoptium · 已签名</span></div></div>
+            <div class="cell c num muted">3320</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:78%;background:var(--heat-4)"></i></span><span class="num">9.8%</span></div>
+            <div class="cell r num muted">2.1 GB</div>
+            <div class="cell c"><span class="prio" data-prio="below">低于正常</span></div>
+            <div class="cell c"><span class="aff"><i class="p"></i>0–7</span></div>
+            <div class="cell c"><span class="rule-chip">编译限核</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon ms">M</div><div class="pname"><b>MsMpEng.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">2210</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:17%"></i></span><span class="num">2.1%</span></div>
+            <div class="cell r num muted">320 MB</div>
+            <div class="cell c"><span class="prio" data-prio="below">低于正常</span></div>
+            <div class="cell c"><span class="aff"><i class="p"></i>0–3</span></div>
+            <div class="cell c"><span class="rule-chip">Defender</span></div>
+            <div class="state locked"><svg class="ico"><use href="#i-lock"/></svg>受保护</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon">S</div><div class="pname"><b>steam.exe</b><span>Valve · 已签名</span></div></div>
+            <div class="cell c num muted">5520</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:10%"></i></span><span class="num">1.2%</span></div>
+            <div class="cell r num muted">540 MB</div>
+            <div class="cell c"><span class="prio" data-prio="below">低于正常</span></div>
+            <div class="cell c"><span class="aff"><i class="e"></i>6–11</span></div>
+            <div class="cell c"><span class="rule-chip">后台限核</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon">E</div><div class="pname"><b>explorer.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">3210</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:4%"></i></span><span class="num">0.4%</span></div>
+            <div class="cell r num muted">180 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip neutral">—</span></div>
+            <div class="state"><i class="d" style="background:var(--border-strong)"></i>—</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon ms">S</div><div class="pname"><b>svchost.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">1024</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:3%"></i></span><span class="num">0.3%</span></div>
+            <div class="cell r num muted">96 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip neutral">—</span></div>
+            <div class="state denied"><i class="d"></i>拒绝访问</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon" style="background:rgba(67,230,200,.10);color:#8ff3df">S</div><div class="pname"><b>Spotify.exe</b><span>Spotify AB · 已签名</span></div></div>
+            <div class="cell c num muted">9910</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:2%"></i></span><span class="num">0.2%</span></div>
+            <div class="cell r num muted">240 MB</div>
+            <div class="cell c"><span class="prio" data-prio="idle">空闲</span></div>
+            <div class="cell c"><span class="aff"><i class="e"></i>6–11</span></div>
+            <div class="cell c"><span class="rule-chip">后台</span></div>
+            <div class="state pending"><i class="d"></i>待应用</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon">O</div><div class="pname"><b>Obsidian.exe</b><span>Dynalist Inc. · 已签名</span></div></div>
+            <div class="cell c num muted">712</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:5%"></i></span><span class="num">0.6%</span></div>
+            <div class="cell r num muted">410 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip neutral">—</span></div>
+            <div class="state"><i class="d" style="background:var(--border-strong)"></i>—</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><i class="managed-dot"></i><div class="picon ms">S</div><div class="pname"><b>SearchIndexer.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">2840</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:36%"></i></span><span class="num">4.4%</span></div>
+            <div class="cell r num muted">210 MB</div>
+            <div class="cell c"><span class="prio" data-prio="below">低于正常</span></div>
+            <div class="cell c"><span class="aff"><i class="p"></i>0–3</span></div>
+            <div class="cell c"><span class="rule-chip">后台</span></div>
+            <div class="state managed"><i class="d"></i>受管</div>
+          </div>
+
+          <div class="trow">
+            <div class="cell proc"><div class="picon">T</div><div class="pname"><b>Taskmgr.exe</b><span>Microsoft · 已签名</span></div></div>
+            <div class="cell c num muted">1280</div>
+            <div class="cell r cpu-cell"><span class="cpu-bar"><i style="width:3%"></i></span><span class="num">0.3%</span></div>
+            <div class="cell r num muted">64 MB</div>
+            <div class="cell c"><span class="prio" data-prio="normal">正常</span></div>
+            <div class="cell c"><span class="aff"><i class="n"></i>全部</span></div>
+            <div class="cell c"><span class="rule-chip neutral">—</span></div>
+            <div class="state"><i class="d" style="background:var(--border-strong)"></i>—</div>
+          </div>
+
+          <div class="table-foot">
+            <span>显示 15 / 214 · 按 CPU 降序</span>
+            <span>·</span>
+            <span>已托管 8 · 待应用 1 · 拒绝访问 3</span>
+            <span class="right">最后更新 20:41:02</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────── Inspector ───────────── -->
+      <aside class="inspector">
+        <div class="ins-head">
+          <div class="picon game">E</div>
+          <div style="min-width:0">
+            <div class="ins-title">EscapeFromTarkov.exe</div>
+            <div class="ins-sub"><span class="verified">✓ 已签名</span> · Battlestate Games</div>
+            <div class="ins-sub mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">D:\Games\EFT\EscapeFromTarkov.exe</div>
+          </div>
+          <button class="ins-close"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+
+        <div class="card">
+          <div class="live-top">
+            <span class="live-cpu mono">18.6</span><span class="unit">% CPU</span>
+            <span class="tag">60s</span>
+          </div>
+          <svg class="spark" viewBox="0 0 300 42" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#8d7cff" stop-opacity=".28"/>
+                <stop offset="1" stop-color="#8d7cff" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path d="M0,30 L12,27 L24,29 L36,22 L48,24 L60,18 L72,20 L84,14 L96,17 L108,11 L120,13 L132,9 L144,12 L156,16 L168,13 L180,10 L192,14 L204,9 L216,12 L228,8 L240,11 L252,15 L264,12 L276,14 L288,10 L300,12 L300,42 L0,42 Z" fill="url(#sparkFill)"/>
+            <path d="M0,30 L12,27 L24,29 L36,22 L48,24 L60,18 L72,20 L84,14 L96,17 L108,11 L120,13 L132,9 L144,12 L156,16 L168,13 L180,10 L192,14 L204,9 L216,12 L228,8 L240,11 L252,15 L264,12 L276,14 L288,10 L300,12" fill="none" stroke="#8d7cff" stroke-width="1.4" stroke-linejoin="round"/>
+          </svg>
+          <div class="live-meta">
+            <div>内存<b>6.8 GB</b></div>
+            <div>线程<b>96</b></div>
+            <div>句柄<b>2 431</b></div>
+            <div>I/O 读<b>142 MB/s</b></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">调度<span class="hint">即时生效</span></div>
+          <div class="seg">
+            <button>空闲</button><button>低于正常</button><button>正常</button><button>高于正常</button><button class="on">高</button><button>实时</button>
+          </div>
+
+          <div class="aff-group">
+            <div class="aff-label"><span class="k" style="color:var(--core-p)">■</span>P 核 · 6<span style="margin-left:auto" class="k">0–5</span></div>
+            <div class="cpu-grid">
+              <div class="cpu on">0<i style="height:3px"></i></div>
+              <div class="cpu on">1<i style="height:2px"></i></div>
+              <div class="cpu on">2<i style="height:3px"></i></div>
+              <div class="cpu on">3<i style="height:1px"></i></div>
+              <div class="cpu on">4<i style="height:2px"></i></div>
+              <div class="cpu on">5<i style="height:2px"></i></div>
+            </div>
+            <div class="aff-label" style="margin-top:7px"><span class="k" style="color:var(--core-e)">■</span>E 核 · 6<span style="margin-left:auto" class="k">6–11</span></div>
+            <div class="cpu-grid">
+              <div class="cpu e">6<i></i></div>
+              <div class="cpu e">7<i></i></div>
+              <div class="cpu e">8<i></i></div>
+              <div class="cpu e">9<i></i></div>
+              <div class="cpu e">10<i></i></div>
+              <div class="cpu e">11<i></i></div>
+            </div>
+          </div>
+
+          <div class="warn">
+            <svg class="ico"><use href="#i-alert"/></svg>
+            <span>锁定 P 核会覆盖 Intel Thread Director 的能效调度。想要"偏好"而非"锁定"，改用 <b>CPU 集</b>。</span>
+          </div>
+
+          <div class="row-line">
+            <span class="label">能效模式</span>
+            <span class="switch"></span>
+            <span class="muted" style="font-size:9.5px">关闭 · 不限制频率</span>
+            <span class="mini-select">CPU 集<svg class="ico" style="width:10px;height:10px"><use href="#i-chevron-down"/></svg></span>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">规则<span class="hint">命中 1 条</span></div>
+          <div class="rule-card">
+            <div class="t"><svg class="ico" style="width:12px;height:12px"><use href="#i-shield"/></svg>竞技：只用 P 核</div>
+            <div class="a"><span>高优先级</span><span>P 核 0–5</span><span>能效关</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">最近调整<span class="hint">本会话 3 条</span></div>
+          <div class="hist">
+            <div class="hist-row">
+              <span class="tm">20:41</span>
+              <span class="ch">亲和性 <b>0–11 → 0–5</b></span>
+              <span class="undo">撤销</span>
+            </div>
+            <div class="hist-row">
+              <span class="tm">20:40</span>
+              <span class="ch">优先级 <b>正常 → 高</b></span>
+              <span class="undo">撤销</span>
+            </div>
+            <div class="hist-row">
+              <span class="tm">20:38</span>
+              <span class="ch">能效 <b>开 → 关</b></span>
+              <span class="undo">撤销</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="spacer"></div>
+
+        <div class="danger-row">
+          <button class="ghost-btn">恢复系统默认</button>
+          <button class="danger-btn">结束进程树</button>
+        </div>
+        <div class="ins-foot"><svg class="ico" style="width:11px;height:11px;margin-top:1px"><use href="#i-lock"/></svg><span>由「aequalis-svc」以 SYSTEM 执行，已记入事件账本。</span></div>
+      </aside>
+    </div>
+
+    <div class="toast">
+      <span class="tick"><svg class="ico" style="width:10px;height:10px"><use href="#i-check"/></svg></span>
+      <div>
+        <div class="tt">已应用 · 亲和性 0–5</div>
+        <div class="td">EscapeFromTarkov.exe · 规则命中 · 6 个逻辑核</div>
+      </div>
+      <button class="undo">撤销</button>
+    </div>
+
+    <footer class="statusbar">
+      <span class="item"><i class="dot"></i>服务运行中 <b>v0.1.0</b></span>
+      <span class="sep"></span>
+      <span class="item">采样 <b>1 Hz</b></span>
+      <span class="item">开销 <b>0.4%</b> · <b>38 MB</b></span>
+      <span class="sep"></span>
+      <span class="item">已托管 <b>8</b></span>
+      <span class="item">ProBalance 压制 <b>2</b></span>
+      <span class="sep"></span>
+      <span class="item">事件 <b>23</b> · 今日</span>
+      <div class="right">
+        <span class="last">最近：EscapeFromTarkov 亲和性↓ <span class="undo">撤销</span></span>
+        <button class="restore-all"><svg class="ico" style="width:11px;height:11px"><use href="#i-undo"/></svg>全部还原</button>
+      </div>
+    </footer>
+  </div>
+</div>
+</body>
+</html>
