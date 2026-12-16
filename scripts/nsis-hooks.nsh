@@ -51,6 +51,12 @@ Var /GLOBAL AequalisSvcWait
       !insertmacro AequalisSvcAbort "AequalisSvc is running but the installer could not stop it. Run the installer as administrator and retry. / 无法停止 AequalisSvc，请以管理员身份运行安装器后重试。"
     ${EndIf}
   ${EndIf}
+
+  ; The tray-only UI may have spawned a user-level local worker. It also locks
+  ; aequalis-svc.exe; stop it so the installer can replace the binary. The UI
+  ; relaunches after an update and starts a fresh worker.
+  DetailPrint "Stopping user-mode aequalis-svc"
+  nsExec::ExecToLog 'taskkill.exe /IM aequalis-svc.exe /F'
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

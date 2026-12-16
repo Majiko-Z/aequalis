@@ -5,7 +5,7 @@
 | 构建 | 0.1.1 |
 | 日期 | 2026-12-16 |
 | 环境 | Windows build 10.0.26300 x64；16 逻辑核（4 P + 12 E）；WebView2 158；平衡电源计划 |
-| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；唯一主要发布缺口是真实代码签名证书 |
+| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；唯一主要发布缺口是真实代码签名证书 |
 
 > 0.1.1 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值。
 > 本文件记录“验证过什么”和“哪里仍有边界”。原始里程碑测试见 [QA-M0](QA-M0.md) 至 [QA-M9](QA-M9.md)；使用说明见 [USER-MANUAL](USER-MANUAL.md)。
@@ -104,7 +104,8 @@
 | GUI 子系统/无控制台 | ✅ | 应用、服务、卸载器 PE subsystem=2（GUI）；安装前 `windows_subsystem` 修复见 QA-packaging |
 | 服务运行中的更新 hook | ✅ | 2026-12-16：同版本 `/S /UPDATE` 服务 PID 9584 → 5988；真实 0.1.0 → 0.1.1 自动更新时服务 PID 23028 → 21512，退出码 0 |
 | SYSTEM 服务/非管理员 UI 连接 | ✅ | 2026-12-16：修复默认管道 DACL（普通 UI 原先无法连接）；允许交互用户并校验同目录 `aequalis.exe`；`svc_status` = `connected=true, system=true`，服务日志 `client accepted` |
-| 应用开机自启 | ✅ | 2026-12-16：UI 开关写入 HKCU Run `"…\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值删除 |
+| 应用开机自启 | ✅ | 2026-12-16：UI 开关写入 HKCU Run `"…\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值删除；启动后主窗口隐藏、tray_icon_app 窗口存在 |
+| 托盘自启/本地后台 worker | ✅ | 2026-12-16：以 `--tray` 启动 0.1.1（无系统服务），UI 自动拉起子进程 `aequalis-svc.exe`；svc_status connected、system=false/elevated=false；路径规则目标优先级 BelowNormal |
 | 服务开机启动/无 UI 规则 | ✅ | 2026-12-16：服务 StartMode=Auto、UI 进程数 0、路径规则目标优先级变为 BelowNormal（服务运行中）；未做真实重启，验证的是 SCM 启动/自动启动配置 |
 | 无 UI 的前台条件/保活 | 🟡 | `foregroundOnly` 依赖 UI 传前台 PID；`keepRunning` 由用户会话 UI 执行，UI 不运行时不能保证 |
 | 卸载时删除 Windows 服务 | ❌ | 当前卸载路径不自动删除服务；应先运行 `uninstall-service.ps1` |
@@ -160,10 +161,10 @@
 
 ### 3.5 2026-12-16 第五批：开机自启与无 UI 后台规则
 
-- 应用开机自启：设置页开启后，HKCU Run 出现 `"C:\Users\yaohui\AppData\Local\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值被移除。此项只启动 UI 托盘，不安装/启动系统服务。
-- 系统服务：`install-service.ps1` 创建 `AequalisSvc`（StartType=Automatic）；`sc query` 为 Running。
-- 路径规则无 UI 验证：创建 `matchKind=path`、`matchPattern=C:\aequalis-target\persist-test\aequalis-persist-test.exe`、`priority=belowNormal` 的规则；停止 UI 和本地 console service，仅保留 SYSTEM 服务（UI 进程数=0）；启动该路径下的 `cmd.exe` 副本，4 秒后其 `PriorityClass=BelowNormal`。测试后删除规则、目标进程、系统服务和 `systemprofile` 数据，恢复本地 0.1.1 服务/UI。
-- 结论：安装 `AequalisSvc` 后，非前台条件的路径规则在 UI 不启动时仍由服务执行；若未安装系统服务，退出 UI 后没有后台执行者。`foregroundOnly` 与 `keepRunning` 仍依赖 UI。
+- 应用开机自启：设置页开启后，HKCU Run 出现 `"C:\Users\yaohui\AppData\Local\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值移除。启动后主窗口隐藏，主窗口句柄 `IsWindowVisible=false`，Tauri 托盘窗口存在。
+- 系统服务路径：`install-service.ps1` 创建 `AequalisSvc`（StartType=Automatic）。安装后停止 UI（UI 进程数=0、仅保留 SYSTEM 服务），路径规则目标优先级变为 BelowNormal；测试后删除规则/目标进程/系统服务和 `systemprofile` 数据，并恢复本地 0.1.1。该模式为可选，不再是无管理员后台执行的必需条件。
+- 用户级托盘 worker（本机最终模式）：无系统服务时以 `--tray` 启动 0.1.1，主窗口隐藏；`aequalis.exe` 自动启动子进程 `aequalis-svc.exe`，`svc_status` 为 connected、`system=false`、`elevated=false`。创建路径规则并启动该路径下 `cmd.exe` 副本，4 秒后其 `PriorityClass=BelowNormal`，期间没有管理员/系统服务。
+- 结论：不安装系统服务、不需要管理员权限时，托盘自启 + UI 拉起的用户级 worker 即可让路径等规则在后台生效；从托盘“退出”会停止该本地 worker。`foregroundOnly` 与 `keepRunning` 仍依赖 UI（托盘运行时满足）。
 
 ### 3.6 既有里程碑证据
 

@@ -2,6 +2,9 @@
 //! served locally, but every mutation goes through the service pipe when it is
 //! available (and falls back to a direct, same-user call otherwise).
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once};
 
@@ -22,6 +25,7 @@ static KEEP_AWAKE_THREAD: Once = Once::new();
 struct AppState {
     client: Mutex<Option<Client>>,
     sampler: Mutex<Sampler>,
+    local_service: Mutex<Option<Child>>,
 }
 
 impl AppState {
@@ -29,6 +33,7 @@ impl AppState {
         Self {
             client: Mutex::new(None),
             sampler: Mutex::new(Sampler::with_source("ui-local")),
+            local_service: Mutex::new(None),
         }
     }
 }
@@ -64,6 +69,42 @@ fn ensure_client(state: &AppState) -> bool {
         *guard = Client::connect().ok();
     }
     guard.is_some()
+}
+
+/// The tray-only user session can run its own unprivileged worker. This gives
+/// path/name rules a background executor at login without installing a
+/// LocalSystem service (and without UAC).
+fn ensure_local_service(state: &AppState) {
+    if lock(&state.client).is_some() || Client::connect().is_ok() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(directory) = exe.parent() else {
+        return;
+    };
+    let service = directory.join("aequalis-svc.exe");
+    if !service.exists() {
+        return;
+    }
+    let mut command = Command::new(service);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    if let Ok(child) = command.spawn() {
+        *lock(&state.local_service) = Some(child);
+    }
+}
+
+fn stop_local_service(state: &AppState) {
+    if let Some(mut child) = lock(&state.local_service).take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 #[tauri::command]
@@ -846,6 +887,8 @@ pub fn run() {
         .setup(|app| {
             use tauri::{Emitter, Manager};
 
+            ensure_local_service(app.state::<AppState>().inner());
+
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 apply_dark_title_bar(&window);
@@ -916,7 +959,11 @@ pub fn run() {
                     "overlay" => {
                         let _ = app.emit("tray-action", "overlay");
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        let state = app.state::<AppState>();
+                        stop_local_service(state.inner());
+                        app.exit(0);
+                    }
                     _ => {}
                 });
             if let Some(icon) =
