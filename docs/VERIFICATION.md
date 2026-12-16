@@ -104,6 +104,9 @@
 | GUI 子系统/无控制台 | ✅ | 应用、服务、卸载器 PE subsystem=2（GUI）；安装前 `windows_subsystem` 修复见 QA-packaging |
 | 服务运行中的更新 hook | ✅ | 2026-12-16：同版本 `/S /UPDATE` 服务 PID 9584 → 5988；真实 0.1.0 → 0.1.1 自动更新时服务 PID 23028 → 21512，退出码 0 |
 | SYSTEM 服务/非管理员 UI 连接 | ✅ | 2026-12-16：修复默认管道 DACL（普通 UI 原先无法连接）；允许交互用户并校验同目录 `aequalis.exe`；`svc_status` = `connected=true, system=true`，服务日志 `client accepted` |
+| 应用开机自启 | ✅ | 2026-12-16：UI 开关写入 HKCU Run `"…\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值删除 |
+| 服务开机启动/无 UI 规则 | ✅ | 2026-12-16：服务 StartMode=Auto、UI 进程数 0、路径规则目标优先级变为 BelowNormal（服务运行中）；未做真实重启，验证的是 SCM 启动/自动启动配置 |
+| 无 UI 的前台条件/保活 | 🟡 | `foregroundOnly` 依赖 UI 传前台 PID；`keepRunning` 由用户会话 UI 执行，UI 不运行时不能保证 |
 | 卸载时删除 Windows 服务 | ❌ | 当前卸载路径不自动删除服务；应先运行 `uninstall-service.ps1` |
 | 安装器自定义 `/D` 目录 | ❌ | 本次 `/D=...` 未覆盖 Tauri per-machine 默认路径，实际落到 Program Files |
 | 代码签名（真实证书） | ❌ | 本机无发布证书，安装包 `NotSigned` |
@@ -155,7 +158,14 @@
 - 更新后设置页截图：[update-011.png](../design/update-011.png)（显示 app/service v0.1.1、SYSTEM 服务和“当前已是最新版本”）。
 - 测试结束后清理了系统服务/Program Files 安装，并把本地 app/service 更新到 0.1.1；当前无系统服务，本地 `keepAwake=false`、`timerResolution=false`、规则仍为两条。
 
-### 3.5 既有里程碑证据
+### 3.5 2026-12-16 第五批：开机自启与无 UI 后台规则
+
+- 应用开机自启：设置页开启后，HKCU Run 出现 `"C:\Users\yaohui\AppData\Local\Aequalis\app\aequalis.exe" --tray`；关闭该开关后值被移除。此项只启动 UI 托盘，不安装/启动系统服务。
+- 系统服务：`install-service.ps1` 创建 `AequalisSvc`（StartType=Automatic）；`sc query` 为 Running。
+- 路径规则无 UI 验证：创建 `matchKind=path`、`matchPattern=C:\aequalis-target\persist-test\aequalis-persist-test.exe`、`priority=belowNormal` 的规则；停止 UI 和本地 console service，仅保留 SYSTEM 服务（UI 进程数=0）；启动该路径下的 `cmd.exe` 副本，4 秒后其 `PriorityClass=BelowNormal`。测试后删除规则、目标进程、系统服务和 `systemprofile` 数据，恢复本地 0.1.1 服务/UI。
+- 结论：安装 `AequalisSvc` 后，非前台条件的路径规则在 UI 不启动时仍由服务执行；若未安装系统服务，退出 UI 后没有后台执行者。`foregroundOnly` 与 `keepRunning` 仍依赖 UI。
+
+### 3.6 既有里程碑证据
 
 - [QA-M0](QA-M0.md)：采样、进程表、优先级、搜索/筛选/排序。
 - [QA-M3](QA-M3.md)：规则、亲和性规则应用。
@@ -175,3 +185,4 @@
 5. **方向键进程选择**：UI 提示存在但未实现键盘绑定。
 6. **托盘菜单 i18n** 和少量服务端错误消息仍中文。
 7. **更新/曲线/图标/CSV/诊断包**：仍属后续里程碑；当前没有历史曲线。
+8. **无 UI 的前台条件/保活**：`foregroundOnly` 与 `keepRunning` 需要用户会话 UI；系统服务只保证服务侧规则和自动化。
