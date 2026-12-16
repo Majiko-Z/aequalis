@@ -2,7 +2,8 @@
 //! served locally, but every mutation goes through the service pipe when it is
 //! available (and falls back to a direct, same-user call otherwise).
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, Once};
 
 use aequalis_client::{Client, ClientError};
 use aequalis_ipc::{
@@ -14,6 +15,9 @@ use aequalis_win::{Priority, Sampler, WinError};
 use serde::Serialize;
 use serde_json::json;
 use tauri::State;
+
+static KEEP_AWAKE: AtomicBool = AtomicBool::new(false);
+static KEEP_AWAKE_THREAD: Once = Once::new();
 
 struct AppState {
     client: Mutex<Option<Client>>,
@@ -162,6 +166,190 @@ fn set_cpu_limit(
         "set_cpu_limit",
         json!({ "pid": pid, "start_time": start, "percent": percent }),
     )
+}
+
+#[tauri::command]
+fn set_efficiency(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    enabled: bool,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_efficiency",
+        json!({ "pid": pid, "start_time": start, "enabled": enabled }),
+    )
+}
+
+#[tauri::command]
+fn set_io_priority(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    level: String,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_io_priority",
+        json!({ "pid": pid, "start_time": start, "level": level }),
+    )
+}
+
+#[tauri::command]
+fn set_memory_priority(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    level: String,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_memory_priority",
+        json!({ "pid": pid, "start_time": start, "level": level }),
+    )
+}
+
+#[tauri::command]
+fn set_cpu_sets(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    ids: Vec<u32>,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_cpu_sets",
+        json!({ "pid": pid, "start_time": start, "ids": ids }),
+    )
+}
+
+#[tauri::command]
+fn set_suspended(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    suspended: bool,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_suspended",
+        json!({ "pid": pid, "start_time": start, "suspended": suspended }),
+    )
+}
+
+#[tauri::command]
+fn set_gpu_priority(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    level: String,
+) -> Result<ActionResult, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "set_gpu_priority",
+        json!({ "pid": pid, "start_time": start, "level": level }),
+    )
+}
+
+#[tauri::command]
+fn thread_list(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+) -> Result<serde_json::Value, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "thread.list",
+        json!({ "pid": pid, "start_time": start }),
+    )
+}
+
+#[tauri::command]
+fn thread_set_priority(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    tid: u32,
+    priority: String,
+) -> Result<serde_json::Value, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "thread.set_priority",
+        json!({ "pid": pid, "start_time": start, "tid": tid, "priority": priority }),
+    )
+}
+
+#[tauri::command]
+fn thread_set_boost(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    tid: u32,
+    enabled: bool,
+) -> Result<serde_json::Value, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "thread.set_boost",
+        json!({ "pid": pid, "start_time": start, "tid": tid, "enabled": enabled }),
+    )
+}
+
+#[tauri::command]
+fn thread_set_affinity(
+    state: State<'_, AppState>,
+    pid: u32,
+    start_time: String,
+    tid: u32,
+    mask: u64,
+) -> Result<serde_json::Value, UiError> {
+    let start: u64 = start_time
+        .parse()
+        .map_err(|_| UiError::new(error_code::INVALID_ARGUMENT, "invalid startTime"))?;
+    service_call(
+        &state,
+        "thread.set_affinity",
+        json!({ "pid": pid, "start_time": start, "tid": tid, "mask": mask }),
+    )
+}
+
+#[tauri::command]
+fn set_keep_awake(enabled: bool) -> Result<(), UiError> {
+    KEEP_AWAKE.store(enabled, Ordering::Relaxed);
+    KEEP_AWAKE_THREAD.call_once(|| {
+        std::thread::spawn(|| loop {
+            aequalis_win::set_keep_awake(KEEP_AWAKE.load(Ordering::Relaxed));
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        });
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -324,11 +512,15 @@ fn rule_import(
     state: State<'_, AppState>,
     json_text: String,
 ) -> Result<serde_json::Value, UiError> {
-    service_call(
-        &state,
-        "rule.import",
-        json!({ "json": json_text }),
-    )
+    service_call(&state, "rule.import", json!({ "json": json_text }))
+}
+
+#[tauri::command]
+fn launch_process(image: String) -> Result<(), UiError> {
+    std::process::Command::new(&image)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| UiError::new(error_code::INTERNAL, format!("启动 {image} 失败: {err}")))
 }
 
 #[tauri::command]
@@ -450,6 +642,80 @@ fn autostart_set(enabled: bool) -> Result<(), UiError> {
 }
 
 #[tauri::command]
+fn gpu_preference_get(image: String) -> Result<String, UiError> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let Ok(key) = hkcu.open_subkey("Software\\Microsoft\\DirectX\\UserGpuPreferences") else {
+            return Ok("system".to_string());
+        };
+        let value: String = key.get_value(&image).unwrap_or_default();
+        let preference = value
+            .split(';')
+            .find_map(|part| part.strip_prefix("GpuPreference="))
+            .and_then(|part| part.parse::<u32>().ok());
+        return Ok(match preference {
+            Some(1) => "power",
+            Some(2) => "high",
+            _ => "system",
+        }
+        .to_string());
+    }
+    #[cfg(not(windows))]
+    Err(UiError::new(error_code::UNSUPPORTED, "仅支持 Windows"))
+}
+
+#[tauri::command]
+fn gpu_preference_set(image: String, preference: String) -> Result<String, UiError> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let value = match preference.as_str() {
+            "system" => None,
+            "power" => Some("GpuPreference=1;"),
+            "high" => Some("GpuPreference=2;"),
+            other => {
+                return Err(UiError::new(
+                    error_code::INVALID_ARGUMENT,
+                    format!("unknown GPU preference {other}"),
+                ))
+            }
+        };
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu
+            .create_subkey("Software\\Microsoft\\DirectX\\UserGpuPreferences")
+            .map_err(|err| UiError::new(error_code::INTERNAL, err.to_string()))?;
+        let current: String = key.get_value(&image).unwrap_or_default();
+        let mut parts: Vec<String> = current
+            .split(';')
+            .map(str::trim)
+            .filter(|part| !part.is_empty() && !part.starts_with("GpuPreference="))
+            .map(str::to_string)
+            .collect();
+        if let Some(value) = value {
+            parts.push(value.trim_end_matches(';').to_string());
+        }
+        let combined = if parts.is_empty() {
+            String::new()
+        } else {
+            format!("{};", parts.join(";"))
+        };
+        if combined.is_empty() {
+            let _ = key.delete_value(&image);
+        } else {
+            key.set_value(&image, &combined)
+                .map_err(|err| UiError::new(error_code::INTERNAL, err.to_string()))?;
+        }
+        return Ok(preference);
+    }
+    #[cfg(not(windows))]
+    Err(UiError::new(error_code::UNSUPPORTED, "仅支持 Windows"))
+}
+
+#[tauri::command]
 fn install_service() -> Result<String, UiError> {
     let exe = std::env::current_exe()
         .map_err(|err| UiError::new(error_code::INTERNAL, err.to_string()))?;
@@ -505,7 +771,10 @@ Start-Service -Name 'AequalisSvc'
     if result.0 as isize <= 32 {
         return Err(UiError::new(
             error_code::UNSUPPORTED,
-            format!("未能启动管理员 PowerShell（UAC 可能被取消，代码 {}）", result.0 as isize),
+            format!(
+                "未能启动管理员 PowerShell（UAC 可能被取消，代码 {}）",
+                result.0 as isize
+            ),
         ));
     }
     Ok("已请求管理员权限；在 UAC 确认后会安装并启动系统服务，FPS 将可用".to_string())
@@ -520,8 +789,7 @@ fn encode_powershell(script: &str) -> String {
 }
 
 fn base64(data: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut output = String::with_capacity((data.len() + 2) / 3 * 4);
     for chunk in data.chunks(3) {
         let b = [
@@ -572,6 +840,8 @@ fn apply_dark_title_bar(window: &tauri::WebviewWindow) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
         .setup(|app| {
             use tauri::{Emitter, Manager};
@@ -698,6 +968,17 @@ pub fn run() {
             set_priority,
             set_affinity,
             set_cpu_limit,
+            set_efficiency,
+            set_io_priority,
+            set_memory_priority,
+            set_cpu_sets,
+            set_suspended,
+            set_gpu_priority,
+            thread_list,
+            thread_set_priority,
+            thread_set_boost,
+            thread_set_affinity,
+            set_keep_awake,
             ledger_recent,
             ledger_undo,
             rule_list,
@@ -708,6 +989,7 @@ pub fn run() {
             rule_apply,
             rule_export,
             rule_import,
+            launch_process,
             config_get,
             config_set,
             power_status,
@@ -719,6 +1001,8 @@ pub fn run() {
             overlay_toggle,
             autostart_get,
             autostart_set,
+            gpu_preference_get,
+            gpu_preference_set,
             install_service,
             service_available
         ])

@@ -8,7 +8,8 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ApiError, api, isTauri, processKey } from "./bridge";
+import { ApiError, api, globMatch, isTauri, processKey } from "./bridge";
+import { localizeServiceMessage, t, useLanguage } from "./i18n";
 import PerformancePage from "./PerformancePage";
 import RulesPage from "./RulesPage";
 import SettingsPage from "./SettingsPage";
@@ -24,6 +25,7 @@ import type {
   ServiceConfig,
   ServiceStatus,
   Snapshot,
+  ThreadInfo,
   Topology,
 } from "./types";
 
@@ -273,8 +275,21 @@ function useSnapshot() {
   return { snapshot, error };
 }
 
+function ruleMatchesProcess(rule: Rule, process: ProcInfo): boolean {
+  const value =
+    rule.matchKind === "path"
+      ? process.image ?? ""
+      : rule.matchKind === "command"
+        ? process.commandLine ?? ""
+        : rule.matchKind === "publisher"
+          ? process.publisher ?? ""
+          : process.name;
+  return process.pid > 4 && !process.isCritical && globMatch(rule.matchPattern, value);
+}
+
 export default function App() {
   const { snapshot, error } = useSnapshot();
+  const language = useLanguage();
   const [topology, setTopology] = useState<Topology | null>(null);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [page, setPage] = useState<PageId>("processes");
@@ -290,7 +305,11 @@ export default function App() {
   const [power, setPower] = useState<PowerStatus | null>(null);
   const [autostart, setAutostart] = useState(false);
   const [overlay, setOverlay] = useState(false);
+  const [gpuPreference, setGpuPreference] = useState("system");
   const searchRef = useRef<HTMLInputElement>(null);
+  const keepAliveRef = useRef<
+    Map<string, { image: string; lastSeen: number; lastLaunch: number }>
+  >(new Map());
 
   const refreshRules = useCallback(() => {
     void api
@@ -319,6 +338,13 @@ export default function App() {
       .then(setAutostart)
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!config) return;
+    void api
+      .setKeepAwake(config.keepAwake)
+      .catch(() => undefined);
+  }, [config?.keepAwake]);
 
   const refreshLedger = useCallback(() => {
     void api
@@ -396,6 +422,23 @@ export default function App() {
     );
   }, [snapshot, selectedKey]);
 
+  useEffect(() => {
+    if (!selected?.image) {
+      setGpuPreference("system");
+      return;
+    }
+    let alive = true;
+    void api
+      .gpuPreferenceGet(selected.image)
+      .then((value) => {
+        if (alive) setGpuPreference(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [selected?.image]);
+
   const autoSelected = useRef(false);
   useEffect(() => {
     if (autoSelected.current || selectedKey || rows.length === 0) return;
@@ -435,12 +478,69 @@ export default function App() {
   }, [snapshot?.tsMs, selectedKey]);
 
   const notify = useCallback((kind: "success" | "error", title: string, detail?: string) => {
-    setToast({ kind, title, detail });
+    setToast({
+      kind,
+      title: localizeServiceMessage(title),
+      detail: detail ? localizeServiceMessage(detail) : undefined,
+    });
   }, []);
+
+  // Keep-running watchdog lives in the user-session app so a SYSTEM service
+  // never tries to launch programs into session 0.
+  useEffect(() => {
+    if (!snapshot) return;
+    const state = keepAliveRef.current;
+    const now = Date.now();
+    for (const rule of rules) {
+      if (!rule.enabled || !rule.keepRunning) continue;
+      const matches = snapshot.processes.filter((process) =>
+        ruleMatchesProcess(rule, process),
+      );
+      const previous = state.get(rule.id);
+      if (matches.length > 0) {
+        const image =
+          matches.find((process) => process.image)?.image ?? previous?.image;
+        if (image) {
+          state.set(rule.id, {
+            image,
+            lastSeen: now,
+            lastLaunch: previous?.lastLaunch ?? 0,
+          });
+        }
+        continue;
+      }
+      if (
+        previous?.image &&
+        now - previous.lastSeen > 5000 &&
+        now - previous.lastLaunch > 15000
+      ) {
+        state.set(rule.id, { ...previous, lastLaunch: now });
+        void api
+          .launchProcess(previous.image)
+          .then(() =>
+            notify(
+              "success",
+              t(
+                `保活：已重启 ${previous.image.split("\\").pop()}`,
+                `Keep running: restarted ${previous.image.split("\\").pop()}`,
+              ),
+              t(`规则「${rule.name}」`, `Rule "${rule.name}"`),
+            ),
+          )
+          .catch((cause) =>
+            notify("error", t(`保活重启失败：${rule.name}`, `Keep-running restart failed: ${rule.name}`), String(cause)),
+          );
+      }
+    }
+  }, [snapshot, rules, notify]);
 
   const handleResult = useCallback(
     (result: ActionResult) => {
-      notify("success", `已应用 · ${result.message}`, `PID ${result.pid} · 已记入事件账本`);
+      notify(
+        "success",
+        t(`已应用 · ${result.message}`, `Applied · ${result.message}`),
+        `PID ${result.pid} · ${t("已记入事件账本", "written to the event ledger")}`,
+      );
       refreshLedger();
     },
     [notify, refreshLedger],
@@ -453,11 +553,13 @@ export default function App() {
         notify(
           "success",
           result.message,
-          result.event ? `${result.event.image || `PID ${result.event.pid}`} · 账本已更新` : undefined,
+          result.event
+            ? `${result.event.image || `PID ${result.event.pid}`} · ${t("账本已更新", "ledger updated")}`
+            : undefined,
         );
       } catch (cause) {
         const apiError = cause as ApiError;
-        notify("error", "撤销失败", `${apiError.code} · ${apiError.message}`);
+        notify("error", t("撤销失败"), `${apiError.code} · ${apiError.message}`);
       } finally {
         refreshLedger();
       }
@@ -470,7 +572,7 @@ export default function App() {
     try {
       const result = await api.ruleUpsert({
         id: null,
-        name: `${selected.name} 规则`,
+        name: `${selected.name} ${t("规则", "rule")}`,
         enabled: true,
         matchKind: "name",
         matchPattern: selected.name,
@@ -479,12 +581,22 @@ export default function App() {
         foregroundOnly: false,
         powerSource: "any",
         maxInstances: null,
+        keepRunning: false,
+        watchdogCpu: null,
+        watchdogSecs: 10,
+        watchdogAction: "none",
+        cpuLimit: null,
+        efficiencyMode: null,
+        ioPriority: null,
+        memoryPriority: null,
+        cpuSets: null,
+        gpuPriority: null,
       });
-      notify("success", `已钉住「${result.rule.name}」`, result.apply.message);
+      notify("success", t(`已钉住「${result.rule.name}」`, `Pinned "${result.rule.name}"`), result.apply.message);
       refreshRules();
     } catch (cause) {
       const apiError = cause as ApiError;
-      notify("error", "创建规则失败", `${apiError.code} · ${apiError.message}`);
+      notify("error", t("创建规则失败"), `${apiError.code} · ${apiError.message}`);
     }
   }, [selected, notify, refreshRules]);
 
@@ -503,11 +615,15 @@ export default function App() {
       try {
         const status = await api.powerSet(guid);
         setPower(status);
-        const name = status.plans.find((plan) => plan.active)?.name ?? "电源计划";
-        notify("success", `已切换到「${name}」`, "系统电源计划已更新");
+        const name = status.plans.find((plan) => plan.active)?.name ?? t("电源计划");
+        notify(
+          "success",
+          t(`已切换到「${name}」`, `Switched to "${name}"`),
+          t("系统电源计划已更新", "System power plan updated"),
+        );
       } catch (cause) {
         const error = cause as ApiError;
-        notify("error", "切换电源计划失败", `${error.code} · ${error.message}`);
+        notify("error", t("切换电源计划失败"), `${error.code} · ${error.message}`);
       }
     },
     [notify],
@@ -525,7 +641,7 @@ export default function App() {
       } catch (cause) {
         setConfig(previous);
         const error = cause as ApiError;
-        notify("error", "保存设置失败", `${error.code} · ${error.message}`);
+        notify("error", t("保存设置失败"), `${error.code} · ${error.message}`);
       }
     },
     [config, notify],
@@ -539,10 +655,119 @@ export default function App() {
         notify("success", result.message);
       } catch (cause) {
         const error = cause as ApiError;
-        notify("error", "设置 CPU 上限失败", `${error.code} · ${error.message}`);
+        notify("error", t("设置 CPU 上限失败"), `${error.code} · ${error.message}`);
       }
     },
     [selected, notify],
+  );
+
+  const handleEfficiency = useCallback(
+    async (enabled: boolean) => {
+      if (!selected) return;
+      try {
+        const result = await api.setEfficiency(selected.pid, selected.startTime, enabled);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 Efficiency Mode 失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleIoPriority = useCallback(
+    async (level: string) => {
+      if (!selected) return;
+      try {
+        const result = await api.setIoPriority(selected.pid, selected.startTime, level);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 I/O 优先级失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleMemoryPriority = useCallback(
+    async (level: string) => {
+      if (!selected) return;
+      try {
+        const result = await api.setMemoryPriority(selected.pid, selected.startTime, level);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置内存优先级失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleCpuSets = useCallback(
+    async (ids: number[]) => {
+      if (!selected) return;
+      try {
+        const result = await api.setCpuSets(selected.pid, selected.startTime, ids);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 CPU Sets 失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleSuspend = useCallback(
+    async (suspended: boolean) => {
+      if (!selected) return;
+      try {
+        const result = await api.setSuspended(selected.pid, selected.startTime, suspended);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("挂起/恢复失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleGpuPriority = useCallback(
+    async (level: string) => {
+      if (!selected) return;
+      try {
+        const result = await api.setGpuPriority(selected.pid, selected.startTime, level);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 GPU 优先级失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected, notify, refreshLedger],
+  );
+
+  const handleGpuPreference = useCallback(
+    async (preference: string) => {
+      if (!selected?.image) return;
+      try {
+        const saved = await api.gpuPreferenceSet(selected.image, preference);
+        setGpuPreference(saved);
+        notify(
+          "success",
+          t("GPU 适配器偏好已保存"),
+          t("对之后启动/重新初始化的进程生效；必要时重启目标进程"),
+        );
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 GPU 适配器偏好失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [selected?.image, notify],
   );
 
   const handleTrim = useCallback(
@@ -552,14 +777,19 @@ export default function App() {
         const freed = (result.freedBytes / (1024 * 1024)).toFixed(1);
         notify(
           "success",
-          "内存整理完成",
-          `整理 ${result.trimmed} 个进程，释放 ${freed} MB${
-            result.failed ? ` · ${result.failed} 个失败` : ""
-          }`,
+          t("内存整理完成"),
+          t(
+            `整理 ${result.trimmed} 个进程，释放 ${freed} MB${
+              result.failed ? ` · ${result.failed} 个失败` : ""
+            }`,
+            `Trimmed ${result.trimmed} processes, freed ${freed} MB${
+              result.failed ? ` · ${result.failed} failed` : ""
+            }`,
+          ),
         );
       } catch (cause) {
         const error = cause as ApiError;
-        notify("error", "内存整理失败", `${error.code} · ${error.message}`);
+        notify("error", t("内存整理失败"), `${error.code} · ${error.message}`);
       }
     },
     [notify],
@@ -572,12 +802,12 @@ export default function App() {
         setAutostart(enabled);
         notify(
           "success",
-          enabled ? "已开启开机自启动" : "已关闭开机自启动",
-          enabled ? "登录后以托盘模式启动" : undefined,
+          enabled ? t("已开启开机自启动") : t("已关闭开机自启动"),
+          enabled ? t("登录后以托盘模式启动", "Starts tray-only after sign-in") : undefined,
         );
       } catch (cause) {
         const error = cause as ApiError;
-        notify("error", "更新自启动失败", `${error.code} · ${error.message}`);
+        notify("error", t("更新自启动失败"), `${error.code} · ${error.message}`);
       }
     },
     [notify],
@@ -591,12 +821,12 @@ export default function App() {
         localStorage.setItem("aequalis.overlay", shown ? "1" : "0");
         notify(
           "success",
-          shown ? "悬浮窗已显示" : "悬浮窗已隐藏",
-          shown ? "鼠标穿透，不挡操作" : undefined,
+          shown ? t("悬浮窗已显示") : t("悬浮窗已隐藏"),
+          shown ? t("鼠标穿透，不挡操作", "Click-through, never blocks input") : undefined,
         );
       } catch (cause) {
         const error = cause as ApiError;
-        notify("error", "切换悬浮窗失败", `${error.code} · ${error.message}`);
+        notify("error", t("切换悬浮窗失败"), `${error.code} · ${error.message}`);
       }
     },
     [notify],
@@ -605,10 +835,10 @@ export default function App() {
   const handleInstallService = useCallback(async () => {
     try {
       const message = await api.installService();
-      notify("success", "已请求管理员权限", message);
+      notify("success", t("已请求管理员权限"), message);
     } catch (cause) {
       const error = cause as ApiError;
-      notify("error", "安装系统服务失败", `${error.code} · ${error.message}`);
+      notify("error", t("安装系统服务失败"), `${error.code} · ${error.message}`);
     }
   }, [notify]);
 
@@ -708,7 +938,7 @@ export default function App() {
   }, [snapshot]);
 
   return (
-    <div className="app">
+    <div className="app" data-lang={language}>
       <Sidebar
         page={page}
         onNavigate={setPage}
@@ -759,6 +989,15 @@ export default function App() {
                 onAffinity={applyAffinity}
                 onPinRule={pinRule}
                 onCpuLimit={handleCpuLimit}
+                onEfficiency={handleEfficiency}
+                onIoPriority={handleIoPriority}
+                onMemoryPriority={handleMemoryPriority}
+                onCpuSets={handleCpuSets}
+                onSuspend={handleSuspend}
+                onGpuPriority={handleGpuPriority}
+                gpuPreference={gpuPreference}
+                onGpuPreference={handleGpuPreference}
+                notify={notify}
                 onClose={() => setSelectedKey(null)}
               />
             </>
@@ -851,7 +1090,11 @@ function Sidebar({
   status: ServiceStatus | null;
   onFilter: (filter: FilterId) => void;
 }) {
-  const mode = status?.connected ? "服务已连接" : status?.mode === "preview" ? "预览模式" : "本地采样";
+  const mode = status?.connected
+    ? t("服务已连接")
+    : status?.mode === "preview"
+      ? t("预览模式")
+      : t("本地采样");
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -870,7 +1113,7 @@ function Sidebar({
             onClick={() => onNavigate(item.id)}
           >
             <Icon name={item.icon} />
-            {item.label}
+            {t(item.label)}
             {item.id === "processes" ? <span className="count">{counts.all}</span> : null}
             {item.id === "rules" ? <span className="count">{ruleCount}</span> : null}
           </button>
@@ -878,33 +1121,33 @@ function Sidebar({
       </nav>
 
       <div className="side-label">
-        <span>快速视图</span>
+        <span>{t("快速视图")}</span>
       </div>
       <div className="nav">
         <button className="sub-item" onClick={() => onFilter("managed")}>
-          <i className="swatch managed" />受管<span className="count">{counts.managed}</span>
+          <i className="swatch managed" />{t("受管")}<span className="count">{counts.managed}</span>
         </button>
         <button className="sub-item" onClick={() => onFilter("hot")}>
-          <i className="swatch hot" />高占用<span className="count">{counts.hot}</span>
+          <i className="swatch hot" />{t("高占用")}<span className="count">{counts.hot}</span>
         </button>
         <button className="sub-item" onClick={() => onFilter("critical")}>
-          <i className="swatch lock" />系统关键<span className="count">{counts.critical}</span>
+          <i className="swatch lock" />{t("系统关键")}<span className="count">{counts.critical}</span>
         </button>
         <button className="sub-item" onClick={() => onFilter("denied")}>
-          <i className="swatch deny" />拒绝访问<span className="count">{counts.denied}</span>
+          <i className="swatch deny" />{t("拒绝访问")}<span className="count">{counts.denied}</span>
         </button>
       </div>
 
       <div className="side-label">
-        <span>场景预设</span>
+        <span>{t("场景预设")}</span>
         <span className="muted tiny">M4</span>
       </div>
       <div className="nav">
         <button className="sub-item" disabled>
-          <i className="swatch rule" />游戏 · 只用 P 核
+          <i className="swatch rule" />{t("游戏 · 只用 P 核")}
         </button>
         <button className="sub-item" disabled>
-          <i className="swatch rule" />创作 · 编译限核
+          <i className="swatch rule" />{t("创作 · 编译限核")}
         </button>
       </div>
 
@@ -913,24 +1156,24 @@ function Sidebar({
           <div className="svc-top">
             <i className={`dot ${status?.connected ? "" : "amber"}`} />
             {mode}
-            <span className="mono svc-version">v{status?.version ?? "0.1.0"}</span>
+            <span className="mono svc-version">v{status?.version ?? "0.1.1"}</span>
           </div>
           <div className="svc-meta">
-            <span>采样 1 Hz</span>
+            <span>{t("采样 1 Hz")}</span>
             <span className="mono">{snapshotSource(status)}</span>
           </div>
           <div className="svc-meta">
-            <span>进程 {counts.all}</span>
-            <span>托管 {counts.managed} · 规则 {ruleCount}</span>
+            <span>{t(`进程 ${counts.all}`, `${counts.all} processes`)}</span>
+            <span>{t(`托管 ${counts.managed} · 规则 ${ruleCount}`, `Managed ${counts.managed} · Rules ${ruleCount}`)}</span>
           </div>
         </div>
         <div className="user">
           <div className="avatar">YH</div>
           <div>
             <div className="user-name">Yao Hui</div>
-            <div className="user-sub">本地账户</div>
+            <div className="user-sub">{t("本地账户")}</div>
           </div>
-          <button className="icon-btn subtle" aria-label="设置" onClick={() => onNavigate("settings")}>
+          <button className="icon-btn subtle" aria-label={t("设置")} onClick={() => onNavigate("settings")}>
             <Icon name="settings" />
           </button>
         </div>
@@ -971,22 +1214,22 @@ function Topbar({
           value={query}
           onChange={(event) => onQuery(event.target.value)}
           onFocus={onFocusSearch}
-          placeholder="搜索进程、路径或 PID…"
+          placeholder={t("搜索进程、路径或 PID…")}
           aria-label="搜索进程"
         />
         <kbd>Ctrl K</kbd>
       </div>
       <div className={`pill ${status?.connected ? "" : "steady"}`}>
         <i className={`dot ${status?.connected ? "" : "amber"}`} />
-        {status?.connected ? "服务已连接" : status?.mode === "preview" ? "预览模式" : "本地采样"}
+        {status?.connected ? t("服务已连接") : status?.mode === "preview" ? t("预览模式") : t("本地采样")}
       </div>
       <div className="pill">
         CPU <b>{snapshot ? formatPercent(snapshot.systemCpu) : "—"}%</b>
       </div>
       <div className="pill">
-        进程 <b>{snapshot?.processCount ?? "—"}</b>
+        {t("进程")} <b>{snapshot?.processCount ?? "—"}</b>
       </div>
-      <button className="icon-btn" aria-label="设置" onClick={onSettings}>
+      <button className="icon-btn" aria-label={t("设置")} onClick={onSettings}>
         <Icon name="settings" />
       </button>
     </header>
@@ -1032,24 +1275,24 @@ function ProcessPage({
 
   return (
     <section className="page">
-      <div className="eyebrow">— 工作台 / 进程</div>
+      <div className="eyebrow">— {t("工作台 / 进程")}</div>
       <div className="page-head">
         <div>
           <div className="page-title">
-            <h1>进程</h1>
+            <h1>{t("进程")}</h1>
             <span className="count-badge">{counts.all} PROCESSES</span>
           </div>
           <p className="page-sub">
-            按名字、路径或 PID 找到它；改优先级、绑核心。每一次改动都由服务执行并回执。
+            {t("按名字、路径或 PID 找到它；改优先级、绑核心。每一次改动都由服务执行并回执。")}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn" onClick={onExport} disabled={!snapshot}>
             <Icon name="download" size={13} />
-            导出快照
+            {t("导出快照")}
           </button>
           <button className="btn primary" onClick={onNewRule}>
-            新建规则
+            {t("新建规则")}
           </button>
         </div>
       </div>
@@ -1057,7 +1300,7 @@ function ProcessPage({
       {error ? (
         <div className="banner">
           <Icon name="alert" size={13} />
-          <span>读取进程失败：{error}。服务与本地采样都不可用。</span>
+          <span>{t("读取进程失败：", "Failed to read processes: ")}{error}。{t("服务与本地采样都不可用。", "Service and local sampling are both unavailable.")}</span>
         </div>
       ) : null}
 
@@ -1068,13 +1311,18 @@ function ProcessPage({
             className={`chip-filter ${filter === chip.id ? "on" : ""}`}
             onClick={() => onFilter(chip.id)}
           >
-            {chip.label}
+            {t(chip.label)}
             <span className="n">{chip.count}</span>
           </button>
         ))}
         <div className="toolbar-right">
           <span className="toolbar-note mono">
-            {query ? `匹配 ${rows.length}` : `显示 ${Math.min(rows.length, 400)} / ${counts.all}`}
+            {query
+              ? t(`匹配 ${rows.length}`, `Matched ${rows.length}`)
+              : t(
+                  `显示 ${Math.min(rows.length, 400)} / ${counts.all}`,
+                  `Showing ${Math.min(rows.length, 400)} / ${counts.all}`,
+                )}
           </span>
         </div>
       </div>
@@ -1082,7 +1330,7 @@ function ProcessPage({
       <div className="table">
         <div className="thead">
           <button className={`th ${sortKey === "name" ? "sorted" : ""}`} onClick={() => onSort("name")}>
-            进程
+            {t("进程")}
           </button>
           <span className="th r">PID</span>
           <button className={`th r ${sortKey === "cpu" ? "sorted" : ""}`} onClick={() => onSort("cpu")}>
@@ -1092,11 +1340,11 @@ function ProcessPage({
             className={`th r ${sortKey === "memory" ? "sorted" : ""}`}
             onClick={() => onSort("memory")}
           >
-            内存
+            {t("内存")}
           </button>
-          <span className="th c">优先级</span>
-          <span className="th c">亲和性</span>
-          <span className="th r">状态</span>
+          <span className="th c">{t("优先级")}</span>
+          <span className="th c">{t("亲和性")}</span>
+          <span className="th r">{t("状态")}</span>
         </div>
 
         <div className="table-body">
@@ -1122,7 +1370,7 @@ function ProcessPage({
                   <span className={`picon ${iconTone(process)}`}>{initials(process.name)}</span>
                   <span className="pname">
                     <b>{process.name}</b>
-                    <span>{process.image ?? `PID ${process.pid} · 无法读取路径`}</span>
+                    <span>{process.image ?? `PID ${process.pid} · ${t("无法读取路径")}`}</span>
                   </span>
                 </span>
                 <span className="cell r num muted">{process.pid}</span>
@@ -1140,7 +1388,7 @@ function ProcessPage({
                 <span className="cell c">
                   {process.priority ? (
                     <span className="prio" data-prio={process.priority}>
-                      {PRIORITY_LABEL[process.priority]}
+                      {t(PRIORITY_LABEL[process.priority])}
                     </span>
                   ) : (
                     <span className="muted">—</span>
@@ -1156,14 +1404,14 @@ function ProcessPage({
                 <span className={`cell state ${stateTone(process)}`}>
                   {process.isCritical ? <Icon name="lock" size={11} /> : <i className="d" />}
                   {process.isCritical
-                    ? "系统关键"
+                    ? t("系统关键")
                     : process.drifted
-                      ? "外部修改"
+                      ? t("外部修改")
                       : process.managed
-                        ? "受管"
+                        ? t("受管")
                         : process.access
-                          ? "可管理"
-                          : "拒绝访问"}
+                          ? t("可管理")
+                          : t("拒绝访问")}
                 </span>
               </button>
             );
@@ -1171,14 +1419,16 @@ function ProcessPage({
 
           {snapshot && rows.length === 0 ? (
             <div className="empty">
-              <div className="empty-title">没有匹配的进程</div>
-              <div className="empty-sub">换个关键词，或切回「全部」。</div>
+              <div className="empty-title">{t("没有匹配的进程")}</div>
+              <div className="empty-sub">
+                {t("换个关键词，或切回「全部」。", "Try another keyword, or switch back to All.")}
+              </div>
             </div>
           ) : null}
         </div>
 
         <div className="table-foot">
-          <span>采样 1 Hz · 仅显示前 400 行</span>
+          <span>{t("采样 1 Hz · 仅显示前 400 行", "Sampling 1 Hz · showing first 400 rows")}</span>
           <span className="right mono">
             {snapshot ? new Date(snapshot.tsMs).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}
           </span>
@@ -1197,6 +1447,15 @@ function Inspector({
   onAffinity,
   onPinRule,
   onCpuLimit,
+  onEfficiency,
+  onIoPriority,
+  onMemoryPriority,
+  onCpuSets,
+  onSuspend,
+  onGpuPriority,
+  gpuPreference,
+  onGpuPreference,
+  notify,
   onClose,
 }: {
   process: ProcInfo | null;
@@ -1207,14 +1466,101 @@ function Inspector({
   onAffinity: (mask: number) => void;
   onPinRule: () => void;
   onCpuLimit: (percent: number | null) => void;
+  onEfficiency: (enabled: boolean) => void;
+  onIoPriority: (level: string) => void;
+  onMemoryPriority: (level: string) => void;
+  onCpuSets: (ids: number[]) => void;
+  onSuspend: (suspended: boolean) => void;
+  onGpuPriority: (level: string) => void;
+  gpuPreference: string;
+  onGpuPreference: (preference: string) => void;
+  notify: (kind: "success" | "error", title: string, detail?: string) => void;
   onClose: () => void;
 }) {
   const [mask, setMask] = useState<number>(0);
   const [cpuLimit, setCpuLimit] = useState(50);
+  const [cpuSetIds, setCpuSetIds] = useState<Set<number>>(new Set());
+  const [threads, setThreads] = useState<ThreadInfo[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(false);
 
   useEffect(() => {
     setMask(process?.affinityMask ?? 0);
-  }, [process?.pid, process?.startTime]);
+  }, [process?.pid, process?.startTime, process?.affinityMask]);
+
+  useEffect(() => {
+    setCpuSetIds(new Set(process?.cpuSets ?? []));
+    // Reset only when the process or its CPU Sets change, not on every tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [process?.pid, process?.startTime, process?.cpuSets?.join(",")]);
+
+  const refreshThreads = useCallback(async () => {
+    if (!process) return;
+    setThreadsLoading(true);
+    try {
+      setThreads(await api.threadList(process.pid, process.startTime));
+    } catch (cause) {
+      notify("error", "读取线程失败", String(cause));
+    } finally {
+      setThreadsLoading(false);
+    }
+  }, [process?.pid, process?.startTime, notify]);
+
+  useEffect(() => {
+    void refreshThreads();
+  }, [refreshThreads]);
+
+  const setThreadPriority = async (tid: number, priority: string) => {
+    if (!process) return;
+    try {
+      const result = await api.threadSetPriority(
+        process.pid,
+        process.startTime,
+        tid,
+        priority,
+      );
+      notify("success", result.message);
+      void refreshThreads();
+    } catch (cause) {
+      notify("error", "设置线程优先级失败", String(cause));
+    }
+  };
+
+  const setThreadBoost = async (tid: number, enabled: boolean) => {
+    if (!process) return;
+    try {
+      const result = await api.threadSetBoost(
+        process.pid,
+        process.startTime,
+        tid,
+        enabled,
+      );
+      notify("success", result.message);
+      void refreshThreads();
+    } catch (cause) {
+      notify("error", "设置线程优先级提升失败", String(cause));
+    }
+  };
+
+  const setThreadAffinity = async (tid: number, raw: string) => {
+    if (!process) return;
+    const mask = Number.parseInt(raw.replace(/^0x/i, ""), 16);
+    if (!Number.isFinite(mask) || mask <= 0) {
+      notify("error", "线程亲和性无效", "请输入十六进制掩码，例如 0xFF");
+      return;
+    }
+    try {
+      const result = await api.threadSetAffinity(
+        process.pid,
+        process.startTime,
+        tid,
+        mask,
+      );
+      notify("success", result.message);
+      void refreshThreads();
+    } catch (cause) {
+      notify("error", "设置线程亲和性失败", String(cause));
+    }
+  };
 
   if (!process) {
     return (
@@ -1223,13 +1569,13 @@ function Inspector({
           <span className="empty-icon">
             <Icon name="cpu" size={20} />
           </span>
-          <div className="empty-title">选一个进程</div>
+          <div className="empty-title">{t("选一个进程")}</div>
           <div className="empty-sub">
-            右侧会显示它的实时曲线、调度属性与可执行的操作。
+            {t("右侧会显示它的实时曲线、调度属性与可执行的操作。", "Its live chart, scheduling attributes and available actions will appear here.")}
           </div>
         </div>
         <div className="inspector-empty-foot">
-          <kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Esc</kbd> 清除搜索
+          <kbd>↑</kbd> <kbd>↓</kbd> {t("选择 ·", "select ·")} <kbd>Esc</kbd> {t("清除搜索")}
         </div>
       </aside>
     );
@@ -1254,18 +1600,18 @@ function Inspector({
         <div className="ins-title-wrap">
           <div className="ins-title">{process.name}</div>
           <div className="ins-sub">
-            {process.access ? "句柄可打开" : "拒绝访问"}
+            {process.access ? t("句柄可打开") : t("拒绝访问")}
             {process.drifted ? (
-              <span className="drift-tag"> · 外部修改</span>
+              <span className="drift-tag"> · {t("外部修改")}</span>
             ) : process.managed ? (
-              <span className="managed-tag"> · 受管</span>
+              <span className="managed-tag"> · {t("受管")}</span>
             ) : null}
           </div>
           <div className="ins-sub mono ellipsis" title={process.image ?? undefined}>
-            {process.image ?? "路径不可读"}
+            {process.image ?? t("路径不可读")}
           </div>
         </div>
-        <button className="icon-btn subtle" onClick={onClose} aria-label="关闭检查器">
+        <button className="icon-btn subtle" onClick={onClose} aria-label={t("关闭检查器")}>
           <Icon name="close" size={13} />
         </button>
       </div>
@@ -1279,23 +1625,23 @@ function Inspector({
         <Sparkline values={history} />
         <div className="live-meta">
           <div>
-            内存<b>{formatBytes(process.workingSet)}</b>
+            {t("内存")}<b>{formatBytes(process.workingSet)}</b>
           </div>
           <div>
-            线程<b>{process.threads}</b>
+            {t("线程")}<b>{process.threads}</b>
           </div>
           <div>
-            句柄<b>{process.handles}</b>
+            {t("句柄")}<b>{process.handles}</b>
           </div>
           <div>
-            会话<b>{process.session}</b>
+            {t("会话")}<b>{process.session}</b>
           </div>
         </div>
       </div>
 
       <div className="section">
         <div className="sec-title">
-          调度<span className="hint">{pending ? "应用中…" : "即时生效"}</span>
+          {t("调度")}<span className="hint">{pending ? t("应用中…") : t("即时生效")}</span>
         </div>
         <div className="seg">
           {PRIORITIES.map((priority) => (
@@ -1305,11 +1651,11 @@ function Inspector({
               disabled={!canEdit || pending}
               onClick={() => onPriority(priority.key)}
             >
-              {priority.label}
+              {t(priority.label)}
             </button>
           ))}
-          <button className="seg-disabled" disabled title="实时优先级在 M0 被策略禁用">
-            实时
+          <button className="seg-disabled" disabled title={t("实时优先级在 M0 被策略禁用", "Realtime priority is disabled by policy")}>
+            {t("实时")}
           </button>
         </div>
 
@@ -1318,7 +1664,7 @@ function Inspector({
             {hybrid ? (
               <>
                 <CpuGroup
-                  label="P 核"
+                  label={t("P 核")}
                   tone="p"
                   cpus={pCores}
                   mask={mask}
@@ -1326,7 +1672,7 @@ function Inspector({
                   onToggle={toggle}
                 />
                 <CpuGroup
-                  label="E 核"
+                  label={t("E 核")}
                   tone="e"
                   cpus={eCores}
                   mask={mask}
@@ -1336,7 +1682,7 @@ function Inspector({
               </>
             ) : (
               <CpuGroup
-                label="逻辑处理器"
+                label={t("逻辑处理器")}
                 tone="std"
                 cpus={stdCores}
                 mask={mask}
@@ -1348,14 +1694,14 @@ function Inspector({
             <div className="affinity-foot">
               <span className="mono">0x{mask.toString(16).toUpperCase()}</span>
               <span className="muted">
-                已选 {countBits(mask)} / {cpus.length}
+                {t("已选", "Selected")} {countBits(mask)} / {cpus.length}
               </span>
               <button
                 className="btn small"
                 disabled={!canEdit || pending || mask === 0 || mask === process.affinityMask}
                 onClick={() => onAffinity(mask)}
               >
-                应用亲和性
+                {t("应用亲和性")}
               </button>
             </div>
 
@@ -1363,7 +1709,7 @@ function Inspector({
               <div className="warn">
                 <Icon name="alert" size={12} />
                 <span>
-                  锁定核心会覆盖 Thread Director 的能效调度；想要「偏好」而不是「锁定」，后续版本改用 CPU 集。
+                  {t("锁定核心会覆盖 Thread Director 的能效调度；想要「偏好」而不是「锁定」，后续版本改用 CPU 集。")}
                 </span>
               </div>
             ) : null}
@@ -1372,9 +1718,9 @@ function Inspector({
               className="btn pin-rule"
               disabled={!canEdit || pending || (!process.priority && !process.affinityMask)}
               onClick={onPinRule}
-              title="把当前优先级与亲和性保存为规则，同名进程下次启动时自动应用"
+              title={t("把当前优先级与亲和性保存为规则，同名进程下次启动时自动应用", "Save the current priority and affinity as a rule and apply it automatically on next launch")}
             >
-              钉住为规则
+              {t("钉住为规则")}
             </button>
           </div>
         ) : null}
@@ -1382,7 +1728,7 @@ function Inspector({
 
       <div className="section">
         <div className="sec-title">
-          CPU 上限<span className="hint">Job 硬上限</span>
+          {t("CPU 上限")}<span className="hint">{t("Job 硬上限")}</span>
         </div>
         <div className="cpu-limit">
           <input
@@ -1400,39 +1746,265 @@ function Inspector({
             disabled={!canEdit}
             onClick={() => onCpuLimit(cpuLimit)}
           >
-            应用
+            {t("应用")}
           </button>
           <button
             className="btn small"
             disabled={!canEdit}
             onClick={() => onCpuLimit(null)}
           >
-            移除
+            {t("移除")}
           </button>
         </div>
         <p className="panel-text">
-          按整机 CPU 百分比限制；部分反作弊或已在不可嵌套 Job 中的进程会拒绝。
+          {t("按整机 CPU 百分比限制；部分反作弊或已在不可嵌套 Job 中的进程会拒绝。")}
         </p>
       </div>
 
       <div className="section">
         <div className="sec-title">
-          详情<span className="hint mono">PID {process.pid}</span>
+          {t("更多调度")}<span className="hint">EcoQoS / I/O / {t("内存")}</span>
+        </div>
+        <div className="extra-sched">
+          <label>
+            Efficiency Mode
+            <button
+              className={`toggle ${process.efficiencyMode ? "on" : ""}`}
+              onClick={() => onEfficiency(!process.efficiencyMode)}
+              aria-pressed={process.efficiencyMode ?? false}
+              aria-label="切换 Efficiency Mode"
+              disabled={!canEdit}
+            >
+              <i />
+            </button>
+            <b>{process.efficiencyMode ? t("开") : t("关")}</b>
+          </label>
+          <label>
+            {t("I/O 优先级")}
+            <select
+              value={process.ioPriority ?? "normal"}
+              disabled={!canEdit}
+              onChange={(event) => onIoPriority(event.target.value)}
+            >
+              <option value="veryLow">{t("很低")}</option>
+              <option value="low">{t("低")}</option>
+              <option value="normal">{t("正常")}</option>
+              <option value="high">{t("高")}</option>
+            </select>
+          </label>
+          <label>
+            {t("内存优先级")}
+            <select
+              value={process.memoryPriority ?? "normal"}
+              disabled={!canEdit}
+              onChange={(event) => onMemoryPriority(event.target.value)}
+            >
+              <option value="veryLow">{t("很低")}</option>
+              <option value="low">{t("低")}</option>
+              <option value="medium">{t("中")}</option>
+              <option value="belowNormal">{t("低于正常")}</option>
+              <option value="normal">{t("正常")}</option>
+            </select>
+          </label>
+        </div>
+        <p className="panel-text">
+          {t("Efficiency Mode 会让进程使用低功耗调度（EcoQoS）；I/O 与内存优先级会立即写入账本，可在事件页撤销。")}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="sec-title">
+          GPU<span className="hint">D3DKMT / {t("适配器偏好")}</span>
+        </div>
+        <div className="extra-sched">
+          <label>
+            {t("GPU 优先级")}
+            <select
+              value={process.gpuPriority ?? "normal"}
+              disabled={!canEdit}
+              onChange={(event) => onGpuPriority(event.target.value)}
+            >
+              <option value="idle">{t("空闲")}</option>
+              <option value="belowNormal">{t("低于正常")}</option>
+              <option value="normal">{t("正常")}</option>
+              <option value="aboveNormal">{t("高于正常")}</option>
+              <option value="high">{t("高")}</option>
+            </select>
+          </label>
+          <label>
+            {t("适配器偏好")}
+            <select
+              value={gpuPreference}
+              disabled={!canEdit || !process.image}
+              onChange={(event) => onGpuPreference(event.target.value)}
+            >
+              <option value="system">{t("跟随系统")}</option>
+              <option value="power">{t("省电 GPU")}</option>
+              <option value="high">{t("高性能 GPU")}</option>
+            </select>
+          </label>
+        </div>
+        <p className="panel-text">
+          {t("GPU 优先级通过 D3DKMT 设置；“适配器偏好”写入当前用户 UserGpuPreferences，目标进程需重启后生效。")}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="sec-title">
+          CPU Sets<span className="hint">{t("软亲和，不替代硬掩码")}</span>
+        </div>
+        {cpus.length ? (
+          <>
+            <div className="cpu-grid">
+              {cpus.map((cpu) => {
+                const on = cpuSetIds.has(cpu.id);
+                return (
+                  <button
+                    key={cpu.id}
+                    className={`cpu ${cpu.kind} ${on ? "on" : ""}`}
+                    disabled={!canEdit}
+                    onClick={() =>
+                      setCpuSetIds((previous) => {
+                        const next = new Set(previous);
+                        if (next.has(cpu.id)) next.delete(cpu.id);
+                        else next.add(cpu.id);
+                        return next;
+                      })
+                    }
+                    aria-pressed={on}
+                    title={`CPU ${cpu.index} · Set ${cpu.id}`}
+                  >
+                    {cpu.index}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="affinity-foot">
+              <span className="muted">
+                {t("已选", "Selected")} {cpuSetIds.size} / {cpus.length}
+              </span>
+              <button
+                className="btn small"
+                disabled={!canEdit}
+                onClick={() => onCpuSets([...cpuSetIds])}
+              >
+                {t("应用 CPU Sets", "Apply CPU Sets")}
+              </button>
+              <button
+                className="btn small"
+                disabled={!canEdit}
+                onClick={() => onCpuSets([])}
+              >
+                {t("清除")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="muted">{t("等待 CPU 拓扑。")}</div>
+        )}
+        <p className="panel-text">
+          {t("CPU Sets 是推荐集，调度器仍可在空闲时使用其他核；要硬隔离请用上面的亲和性掩码。")}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="sec-title">
+          {t("线程")}<span className="hint">{threadsLoading ? t("读取中…") : `${threads.length}`}</span>
+        </div>
+        <div className="thread-list">
+          {threads.map((thread) => (
+            <div className="thread-row" key={thread.tid}>
+              <span className="mono">TID {thread.tid}</span>
+              <select
+                value={thread.priority ?? "normal"}
+                disabled={!canEdit}
+                onChange={(event) =>
+                  void setThreadPriority(thread.tid, event.target.value)
+                }
+              >
+                <option value="idle">{t("空闲")}</option>
+                <option value="lowest">{t("最低")}</option>
+                <option value="belowNormal">{t("低于正常")}</option>
+                <option value="normal">{t("正常")}</option>
+                <option value="aboveNormal">{t("高于正常")}</option>
+                <option value="highest">{t("最高")}</option>
+                <option value="critical">{t("关键")}</option>
+              </select>
+              <button
+                className={`toggle ${thread.boost !== false ? "on" : ""}`}
+                disabled={!canEdit}
+                onClick={() => void setThreadBoost(thread.tid, thread.boost === false)}
+                aria-pressed={thread.boost !== false}
+                aria-label={t("切换线程优先级提升")}
+              >
+                <i />
+              </button>
+              <input
+                className="thread-aff"
+                key={`${thread.tid}-${thread.affinity ?? "mask"}`}
+                defaultValue={`0x${Number.parseInt(
+                  thread.affinity ?? `0x${((process.affinityMask ?? 0) >>> 0).toString(16)}`,
+                  16,
+                )
+                  .toString(16)
+                  .toUpperCase()}`}
+                disabled={!canEdit}
+                title={t("线程亲和性掩码（十六进制）")}
+                onBlur={(event) => void setThreadAffinity(thread.tid, event.target.value)}
+              />
+            </div>
+          ))}
+          {!threads.length && !threadsLoading ? (
+            <div className="muted">{t("没有可读取的线程。")}</div>
+          ) : null}
+        </div>
+        <button className="btn small" disabled={!canEdit || threadsLoading} onClick={() => void refreshThreads()}>
+          {t("刷新线程")}
+        </button>
+        <p className="panel-text">
+          {t("优先级与提升开关作用于单个线程；亲和性输入十六进制掩码并失焦生效。系统关键进程拒绝修改。")}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="sec-title">
+          {t("进程控制")}<span className="hint">{t("挂起 / 恢复")}</span>
+        </div>
+        <div className="affinity-foot">
+          <span className="muted">
+            {process.suspended ? t("已挂起") : t("运行中")}
+          </span>
+          <button
+            className="btn small"
+            disabled={!canEdit}
+            onClick={() => onSuspend(!process.suspended)}
+          >
+            {process.suspended ? t("恢复进程") : t("挂起进程")}
+          </button>
+        </div>
+        <p className="panel-text">
+          {t("挂起会暂停目标的全部线程；挂起后仍可在本检查器里恢复。系统关键/无权限进程不可操作。")}
+        </p>
+      </div>
+
+      <div className="section">
+        <div className="sec-title">
+          {t("详情")}<span className="hint mono">PID {process.pid}</span>
         </div>
         <div className="kv">
-          <span>父进程</span>
+          <span>{t("父进程")}</span>
           <span className="mono">{process.parentPid || "—"}</span>
-          <span>启动时间</span>
+          <span>{t("启动时间")}</span>
           <span className="mono">{filetimeToDate(process.startTime)}</span>
-          <span>CPU 时间</span>
+          <span>{t("CPU 时间")}</span>
           <span className="mono">{(process.cpuTimeMs / 1000).toFixed(1)} s</span>
-          <span>私有内存</span>
+          <span>{t("私有内存")}</span>
           <span className="mono">{formatBytes(process.privateBytes)}</span>
-          <span>I/O 读 / 写</span>
+          <span>{t("I/O 读 / 写")}</span>
           <span className="mono">
             {formatBytes(process.ioRead)} / {formatBytes(process.ioWrite)}
           </span>
-          <span>亲和性</span>
+          <span>{t("亲和性")}</span>
           <span className="mono">
             {process.affinityMask != null ? `0x${process.affinityMask.toString(16).toUpperCase()}` : "—"}
           </span>
@@ -1443,18 +2015,18 @@ function Inspector({
 
       <div className="danger-row">
         <button className="ghost-btn" disabled title="M2 接入还原栈">
-          恢复系统默认
+          {t("恢复系统默认")}
         </button>
-        <button className="danger-btn" disabled title="M2 接入，需二次确认">
-          结束进程树
+        <button className="danger-btn" disabled title={t("M2 接入，需二次确认", "M2 integration; confirmation required")}>
+          {t("结束进程树")}
         </button>
       </div>
       <div className="ins-foot">
         <Icon name="lock" size={11} />
         <span>
           {canEdit
-            ? "写入通过 aequalis-svc 执行（本地模式下直接调用 Win32）。每次改动都会回执。"
-            : "该进程受保护或权限不足，当前无法调整。"}
+            ? t("写入通过 aequalis-svc 执行（本地模式下直接调用 Win32）。每次改动都会回执。")
+            : t("该进程受保护或权限不足，当前无法调整。")}
         </span>
       </div>
     </aside>
@@ -1524,41 +2096,43 @@ function Overview({
 
   return (
     <section className="page overview">
-      <div className="eyebrow">— 工作台 / 总览</div>
+      <div className="eyebrow">— {t("工作台 / 总览")}</div>
       <div className="page-head">
         <div>
           <div className="page-title">
-            <h1>总览</h1>
+            <h1>{t("总览")}</h1>
           </div>
-          <p className="page-sub">系统现在怎么样，谁在吃 CPU，服务是否在跑。</p>
+          <p className="page-sub">
+            {t("系统现在怎么样，谁在吃 CPU，服务是否在跑。")}
+          </p>
         </div>
       </div>
 
       <div className="stat-grid">
         <div className="stat">
-          <span className="stat-label">系统 CPU</span>
+          <span className="stat-label">{t("系统 CPU")}</span>
           <span className="stat-value">{snapshot ? formatPercent(snapshot.systemCpu) : "—"}<small>%</small></span>
         </div>
         <div className="stat">
-          <span className="stat-label">内存</span>
+          <span className="stat-label">{t("内存")}</span>
           <span className="stat-value">
             {snapshot ? memoryPercent.toFixed(0) : "—"}
             <small>%</small>
           </span>
         </div>
         <div className="stat">
-          <span className="stat-label">进程</span>
+          <span className="stat-label">{t("进程")}</span>
           <span className="stat-value">{snapshot?.processCount ?? "—"}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">可管理</span>
+          <span className="stat-label">{t("可管理")}</span>
           <span className="stat-value">{managed}</span>
         </div>
       </div>
 
       <div className="panel">
         <div className="panel-head">
-          谁在吃 CPU<span className="hint">近 1 秒 · 前 5</span>
+          {t("谁在吃 CPU")}<span className="hint">{t("近 1 秒 · 前 5")}</span>
         </div>
         <div className="top-list">
           {top.map((process) => (
@@ -1575,9 +2149,9 @@ function Overview({
       </div>
 
       <div className="panel muted-panel">
-        <div className="panel-head">当前范围</div>
+        <div className="panel-head">{t("当前范围")}</div>
         <p className="panel-text">
-          进程表、规则、ProBalance、电源计划、内存整理与悬浮窗已打通；历史曲线与诊断包按里程碑接入。
+          {t("进程表、规则、ProBalance、电源计划、内存整理与悬浮窗已打通；历史曲线与诊断包按里程碑接入。")}
         </p>
       </div>
     </section>
@@ -1619,9 +2193,11 @@ function Placeholder({ page }: { page: PageId }) {
     <section className="page placeholder-page">
       <div className="placeholder-card">
         <span className="count-badge">{item.milestone}</span>
-        <h1>{item.title}</h1>
-        <p>{item.text}</p>
-        <p className="muted">按里程碑接入；当前版本先打通「进程 → 调度 → 回执」这条垂直切片。</p>
+        <h1>{t(item.title)}</h1>
+        <p>{t(item.text)}</p>
+        <p className="muted">
+          {t("按里程碑接入；当前版本先打通「进程 → 调度 → 回执」这条垂直切片。")}
+        </p>
       </div>
     </section>
   );
@@ -1639,15 +2215,15 @@ function EventsPage({
   const rows = [...events].reverse();
   return (
     <section className="page events-page">
-      <div className="eyebrow">— 工作台 / 事件</div>
+      <div className="eyebrow">— {t("工作台 / 事件")}</div>
       <div className="page-head">
         <div>
           <div className="page-title">
-            <h1>事件</h1>
+            <h1>{t("事件")}</h1>
             <span className="count-badge">{events.length} EVENTS</span>
           </div>
           <p className="page-sub">
-            操作账本：谁在什么时候把什么从什么改成了什么，以及能不能撤回。
+            {t("操作账本：谁在什么时候把什么从什么改成了什么，以及能不能撤回。")}
           </p>
         </div>
       </div>
@@ -1655,46 +2231,48 @@ function EventsPage({
       {!connected ? (
         <div className="banner">
           <Icon name="alert" size={13} />
-          <span>本地/预览模式没有服务账本；启动 aequalis-svc 后这里会记录每次写入。</span>
+          <span>{t("本地/预览模式没有服务账本；启动 aequalis-svc 后这里会记录每次写入。")}</span>
         </div>
       ) : null}
 
       <div className="event-list">
         <div className="event-head">
-          <span>时间</span>
-          <span>类型</span>
-          <span>进程</span>
-          <span>变化</span>
-          <span>结果</span>
+          <span>{t("时间")}</span>
+          <span>{t("类型")}</span>
+          <span>{t("进程")}</span>
+          <span>{t("变化")}</span>
+          <span>{t("结果")}</span>
           <span />
         </div>
         {rows.length === 0 ? (
           <div className="empty">
-            <div className="empty-title">还没有事件</div>
-            <div className="empty-sub">在进程页改一次优先级，这里就会出现一条带前值的记录。</div>
+            <div className="empty-title">{t("还没有事件")}</div>
+            <div className="empty-sub">
+              {t("在进程页改一次优先级，这里就会出现一条带前值的记录。")}
+            </div>
           </div>
         ) : (
           rows.map((event) => (
             <div className={`event-row ${event.status}`} key={event.id}>
               <span className="event-time">{shortTime(event.tsMs)}</span>
               <span className={`event-kind ${event.kind}`}>
-                {event.kind === "undo" ? "撤销" : "调整"}
+                {event.kind === "undo" ? t("撤销") : t("调整")}
               </span>
               <span className="event-image" title={event.image}>
                 {event.image || `PID ${event.pid}`}
                 {event.source.startsWith("rule:") ? (
-                  <i className="src-badge">规则</i>
+                  <i className="src-badge">{t("规则")}</i>
                 ) : null}
               </span>
               <span className="event-change">
-                {event.action === "priority" ? "优先级" : "亲和性"}{" "}
+                {actionLabel(event.action)}{" "}
                 {formatEventValue(event.action, event.before)} →{" "}
                 {formatEventValue(event.action, event.after)}
               </span>
-              <span className={`event-status ${event.status}`}>{statusLabel(event.status)}</span>
+              <span className={`event-status ${event.status}`}>{t(statusLabel(event.status))}</span>
               {event.kind === "adjust" && event.status === "applied" ? (
                 <button className="undo" onClick={() => onUndo(event.id)}>
-                  撤销
+                  {t("撤销")}
                 </button>
               ) : (
                 <span />
@@ -1705,11 +2283,11 @@ function EventsPage({
       </div>
 
       <div className="panel muted-panel" style={{ marginTop: 14 }}>
-        <div className="panel-head">账本规则</div>
+        <div className="panel-head">{t("账本规则")}</div>
         <p className="panel-text">
-          每次写入先记账再执行；撤销会校验当前值是否仍等于账本里的「后值」，
-          不一致就拒绝并提示冲突，而不是盲目写回。记录保存在
-          <span className="mono"> %LOCALAPPDATA%\Aequalis\aequalis.db</span>（SQLite），服务重启后会重新载入。
+          {t("每次写入先记账再执行；撤销会校验当前值是否仍等于账本里的「后值」，不一致就拒绝并提示冲突，而不是盲目写回。记录保存在")}
+          <span className="mono"> %LOCALAPPDATA%\Aequalis\aequalis.db</span>
+          {t("（SQLite），服务重启后会重新载入。", " (SQLite); reloaded when the service restarts.")}
         </p>
       </div>
     </section>
@@ -1728,19 +2306,71 @@ function shortTime(ts: number): string {
 function statusLabel(status: LedgerStatus): string {
   switch (status) {
     case "applied":
-      return "已生效";
+      return t("已生效");
     case "undone":
-      return "已撤销";
+      return t("已撤销");
     case "conflict":
-      return "冲突";
+      return t("冲突");
     default:
-      return "失败";
+      return t("失败");
   }
 }
 
+function actionLabel(action: string): string {
+  switch (action) {
+    case "priority":
+      return t("优先级");
+    case "affinity":
+      return t("亲和性");
+    case "efficiency":
+      return "Efficiency Mode";
+    case "io_priority":
+      return t("I/O 优先级");
+    case "memory_priority":
+      return t("内存优先级");
+    case "cpu_sets":
+      return "CPU Sets";
+    case "suspend":
+      return t("挂起");
+    case "resume":
+      return t("恢复");
+    case "gpu_priority":
+      return t("GPU 优先级");
+    default:
+      return action;
+  }
+}
+
+const IO_LABEL: Record<string, string> = {
+  veryLow: "很低",
+  low: "低",
+  normal: "正常",
+  high: "高",
+  critical: "关键",
+};
+
+const MEMORY_LABEL: Record<string, string> = {
+  veryLow: "很低",
+  low: "低",
+  medium: "中",
+  belowNormal: "低于正常",
+  normal: "正常",
+};
+
 function formatEventValue(action: string, value: string | null): string {
   if (!value) return "—";
-  if (action === "priority") return PRIORITY_LABEL[value as PriorityKey] ?? value;
+  if (action === "priority") return t(PRIORITY_LABEL[value as PriorityKey] ?? value);
+  if (action === "efficiency") {
+    return value === "on" ? t("开") : value === "off" ? t("关") : value;
+  }
+  if (action === "io_priority") return t(IO_LABEL[value] ?? value);
+  if (action === "memory_priority") return t(MEMORY_LABEL[value] ?? value);
+  if (action === "cpu_sets") {
+    return value === "default" ? t("默认") : value;
+  }
+  if (action === "suspend" || action === "resume") {
+    return value === "suspended" ? t("已挂起") : t("运行中");
+  }
   return value;
 }
 
@@ -1762,45 +2392,41 @@ function StatusBar({
     <footer className="statusbar">
       <span className="item">
         <i className={`dot ${status?.connected ? "" : "amber"}`} />
-        {status?.connected ? "服务运行中" : isPreview ? "浏览器预览" : "本地采样"}
-        <b>v0.1.0</b>
+        {status?.connected ? t("服务运行中") : isPreview ? t("浏览器预览") : t("本地采样")}
+        <b>v{status?.version ?? "0.1.1"}</b>
       </span>
       <span className="sep" />
       <span className="item">
-        进程 <b>{snapshot?.processCount ?? "—"}</b>
+        {t("进程")} <b>{snapshot?.processCount ?? "—"}</b>
       </span>
       <span className="item">
-        逻辑核 <b>{snapshot?.logicalCpus ?? "—"}</b>
+        {t("逻辑核")} <b>{snapshot?.logicalCpus ?? "—"}</b>
       </span>
       <span className="item">
         CPU <b>{snapshot ? formatPercent(snapshot.systemCpu) : "—"}%</b>
       </span>
       <span className="sep" />
-      <span className="item">采样 <b>1 Hz</b></span>
+      <span className="item">{t("采样")} <b>1 Hz</b></span>
       <div className="right">
         <span className="last">
           {last ? (
             <>
-              最近：{last.image || `PID ${last.pid}`}{" "}
-              {last.kind === "undo"
-                ? "撤销"
-                : last.action === "priority"
-                  ? "优先级"
-                  : "亲和性"}{" "}
+              {t("最近：")}{last.image || `PID ${last.pid}`}{" "}
+              {last.kind === "undo" ? t("撤销") : t(actionLabel(last.action))}{" "}
               {formatEventValue(last.action, last.before)} →{" "}
               {formatEventValue(last.action, last.after)}
               {last.kind === "adjust" && last.status === "applied" ? (
                 <button className="undo" onClick={() => onUndo(last.id)}>
-                  撤销
+                  {t("撤销")}
                 </button>
               ) : null}
             </>
           ) : (
-            <span className="muted">暂无最近操作</span>
+            <span className="muted">{t("暂无最近操作")}</span>
           )}
         </span>
         <span className="item">
-          最后更新{" "}
+          {t("最后更新")}{" "}
           <b>
             {snapshot
               ? new Date(snapshot.tsMs).toLocaleTimeString("zh-CN", { hour12: false })
@@ -1836,7 +2462,7 @@ function stateTone(process: ProcInfo): string {
 
 function affinityLabel(mask: number): string {
   const bits = countBits(mask);
-  if (bits >= 32) return "全部";
+  if (bits >= 32) return t("全部");
   const indices: number[] = [];
   for (let bit = 0; bit < 32; bit += 1) {
     if (hasBit(mask, bit)) indices.push(bit);
@@ -1845,7 +2471,7 @@ function affinityLabel(mask: number): string {
   const contiguous = indices.every((value, index) => index === 0 || value === indices[index - 1] + 1);
   if (contiguous) return `${indices[0]}–${indices[indices.length - 1]}`;
   if (indices.length <= 6) return indices.join("·");
-  return `${indices.length} 核`;
+  return `${indices.length} ${t("核", "cores")}`;
 }
 
 /** Affinity masks are numbers up to 2^53 in JS; bitwise ops only cover 32 bits. */

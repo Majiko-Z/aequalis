@@ -15,7 +15,7 @@
 | --- | --- |
 | SQLite 账本 | 新 crate `aequalis-store`：`events` 表 + 索引，WAL 模式；写入/查询/撤销/期望状态一次查询；替换 M1 的 JSONL |
 | 漂移检测 | `ProcInfo` 增加 `managed` / `drifted`；服务每拍用 `desired_all()` 对比账本期望值，UI 显示「受管 / 外部修改」 |
-| 管道鉴权 | 连接后取客户端 PID → 镜像名必须为 `aequalis.exe` → 客户端用户 SID 必须与服务一致（SYSTEM 服务放行任意交互用户） |
+| 管道鉴权 | 连接后取客户端 PID → 镜像名必须为 `aequalis.exe` 且路径为服务同目录 → 客户端用户 SID 必须与服务一致（SYSTEM 服务放行交互用户；管道 DACL 允许 IU） |
 | SCM 服务化 | `--service` 走 `ServiceControlDispatcher`，控制处理器支持 Stop；`install-service.ps1` / `uninstall-service.ps1`（需管理员） |
 | ETW | `Microsoft-Windows-Kernel-Process` 实时会话；ProcessStart 唤醒采样线程；失败时明确打印原因并回退 1 Hz 轮询 |
 | 事件页文案 | 账本路径改为 `aequalis.db`，并说明冲突语义 |
@@ -71,8 +71,8 @@
 
 | 项 | 状态 | 下一步 |
 | --- | --- | --- |
-| 鉴权强度 | 镜像名 + 同用户 SID；未验签 | 代码签名 + `WinVerifyTrust`，管道 ACL 收敛到安装用户 |
-| ETW 正常路径 | 未验证 | 在管理员/服务身份下跑一次 StartTrace + 进程启动风暴测试 |
+| 鉴权强度 | 镜像名 + 同目录路径 + 同用户 SID（SYSTEM 服务放行交互用户）；未验签 | 代码签名 + `WinVerifyTrust`，管道 ACL 收敛到安装用户 |
+| ETW 正常路径 | 已验证（2026-12-16） | SYSTEM 服务下 `ETW/FPS active`；实时 FPS 数值未用真实 GPU 前台测量 |
 | SCM 安装 | 脚本就绪、未实装 | 管理员终端执行 install-service.ps1，验证 Stop/重启/失败恢复 |
 | 漂移处理 | 只标记，不自动夺回 | 增加 `observe / reapply / release` 三策略 |
 | 快照开销 | 1 Hz 全量 JSON | 拆 `proc.list`（轻）与 `proc.detail`（重），或二进制帧 |
@@ -85,6 +85,8 @@
 - [x] 未授权客户端无法读取/写入账本。
 - [x] ETW 失败时明确报告并保持 1 Hz 采样。
 - [x] `--service` 非 SCM 启动有明确错误，不崩溃。
-- [ ] ETW 成功路径（需管理员）。
-- [ ] 服务真实安装、开机自启、Stop/重启（需管理员）。
+- [x] ETW 成功路径（2026-12-16：SYSTEM 服务日志 `ETW: active` / `FPS: active`）。
+- [x] 服务真实安装、开机自启、Stop/重启（2026-12-16：管理员环境实测；测试后已清理）。
 - [ ] 有 UI 时服务 CPU < 1%（当前 1.1–1.5%）。
+
+后续（2026-12-16）：SYSTEM 服务的默认管道 DACL 曾导致普通权限 UI 无法连接；已改为允许交互用户连接（IU）并校验客户端路径必须是服务同目录的 `aequalis.exe`。实测普通权限 UI 连接成功、`svc_status` 为 `connected=true, system=true`，SYSTEM 服务日志显示 ETW/FPS active。详见 [VERIFICATION](VERIFICATION.md)。

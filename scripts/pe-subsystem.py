@@ -1,5 +1,6 @@
-﻿import struct, sys
-for path in [r"release\aequalis.exe", r"release\aequalis-svc.exe"]:
+import struct, sys
+paths = sys.argv[1:] or [r"release\aequalis.exe", r"release\aequalis-svc.exe"]
+for path in paths:
     data = open(path, "rb").read()
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     assert data[pe:pe+4] == b"PE\0\0"

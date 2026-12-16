@@ -7,7 +7,7 @@
 | 状态 | 规划基线；M0 验证后重新估算 |
 | 目标 | 2027-05-30 发布 1.0（含 2 周缓冲，最迟 2027-06-13） |
 | 前提 | 1 名全职高级工程师（Windows/Rust/前端）+ 兼职设计/测试支持 |
-| 执行状态 | **M0 切片 + M1 账本/撤销 + M2 存储/漂移/鉴权/服务入口 + M3 规则引擎 + M4 系统照顾与常驻 + M5 自动化增强（2026-11-28）**：真实进程表、规则条件/冲突/导入导出/默认动作、SQLite 账本与撤销、漂移检测、管道鉴权、SCM 入口、ETW 降级、ProBalance v2、内存整理、CPU/实例上限、电源计划/叠加、Gaming Mode、托盘/自启动、整体占用与透明悬浮窗；发布构建为 GUI 子系统、内嵌前端、无控制台。ETW 正常路径与真实服务安装待管理员环境验证；**Watchdog 未实现**。见 [QA-M0](QA-M0.md) / [QA-M1](QA-M1.md) / [QA-M2](QA-M2.md) / [QA-M3](QA-M3.md) / [QA-M4](QA-M4.md) / [QA-M5](QA-M5.md) / [发布与启动](QA-packaging.md) |
+| 执行状态 | **M0 切片 + M1 账本/撤销 + M2 存储/漂移/鉴权/服务入口 + M3 规则引擎 + M4 系统照顾与常驻 + M5 自动化增强 + M6 规则/看门狗补齐 + M7 额外调度维度 + M8 CPU Sets/保持唤醒 + M9 进程/GPU/线程/定时器控制（2026-12-16）**：真实进程表、规则、账本与撤销、ProBalance v2、CPU/实例上限、Watchdog、Efficiency/I/O/内存优先级、CPU Sets、GPU 优先级/适配器偏好、线程级控制、挂起/恢复、高精度定时器、电源计划/叠加、保持唤醒、Gaming Mode、托盘/自启动、整体占用与透明悬浮窗；发布构建为 GUI 子系统、内嵌前端、无控制台。ETW 正常路径与真实服务安装待管理员环境验证；Watchdog 终止/记录未专门验证；Keep Awake/定时器系统级效果需管理员验证。见 [QA-M0](QA-M0.md) / [QA-M1](QA-M1.md) / [QA-M2](QA-M2.md) / [QA-M3](QA-M3.md) / [QA-M4](QA-M4.md) / [QA-M5](QA-M5.md) / [QA-M6](QA-M6.md) / [QA-M7](QA-M7.md) / [QA-M8](QA-M8.md) / [QA-M9](QA-M9.md) / [发布与启动](QA-packaging.md) |
 | 关联 | [PRD](00-product-brief.md) · [技术选型](01-technology-selection.md) · [架构](02-architecture.md) · [UI](03-ui-design.md) · [竞品解剖](05-competitive-teardown.md) |
 
 > 这是**目标计划**，不是承诺日期。M0 会揭晓"服务开销、ETW 延迟、反作弊容忍度"三个关键假设；任何一个不成立，优先砍范围，不压缩测试。

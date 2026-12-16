@@ -1,1 +1,1 @@
-{}
+{"default":{"identifier":"default","description":"Default desktop capability for Aequalis","local":true,"windows":["main","overlay"],"permissions":["core:default","updater:default","process:default"]}}

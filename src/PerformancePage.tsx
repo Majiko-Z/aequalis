@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./bridge";
+import { t } from "./i18n";
 import "./performance.css";
 import type { PowerStatus, PriorityKey, ServiceConfig, Snapshot, Topology } from "./types";
 
@@ -71,29 +72,31 @@ export default function PerformancePage({
       setOverlayActive(value.active);
       notify(
         "success",
-        value.active ? "性能叠加已开启" : "性能叠加已关闭",
-        "不改写当前电源计划",
+        value.active ? t("性能叠加已开启") : t("性能叠加已关闭"),
+        t("不改写当前电源计划")
       );
     } catch (cause) {
-      notify("error", "切换性能叠加失败", String(cause));
+      notify("error", t("切换性能叠加失败"), String(cause));
     }
   };
 
   return (
     <section className="page perf-page">
-      <div className="eyebrow">— 工作台 / 性能</div>
+      <div className="eyebrow">— {t("工作台 / 性能")}</div>
       <div className="page-head">
         <div>
           <div className="page-title">
-            <h1>性能</h1>
+            <h1>{t("性能")}</h1>
           </div>
-          <p className="page-sub">整体占用、电源计划、ProBalance 与内存整理。</p>
+          <p className="page-sub">
+            {t("整体占用、电源计划、ProBalance 与内存整理。")}
+          </p>
         </div>
       </div>
 
       <div className="gauge-grid">
         <div className="gauge-card">
-          <div className="gauge-label">系统 CPU</div>
+          <div className="gauge-label">{t("系统 CPU")}</div>
           <div className="gauge-value">
             {cpu.toFixed(1)}
             <small>%</small>
@@ -101,10 +104,12 @@ export default function PerformancePage({
           <div className="gauge-track">
             <i style={{ width: `${Math.max(1, Math.min(100, cpu))}%` }} />
           </div>
-          <div className="gauge-foot">{snapshot?.logicalCpus ?? "—"} 个逻辑处理器</div>
+          <div className="gauge-foot">
+            {snapshot?.logicalCpus ?? "—"} {t("个逻辑处理器")}
+          </div>
         </div>
         <div className="gauge-card mem">
-          <div className="gauge-label">内存</div>
+          <div className="gauge-label">{t("内存")}</div>
           <div className="gauge-value">
             {memoryPercent.toFixed(0)}
             <small>%</small>
@@ -121,7 +126,7 @@ export default function PerformancePage({
       <div className="perf-grid">
         <div className="panel">
           <div className="panel-head">
-            电源计划<span className="hint">{power?.active ? "当前生效" : "服务不可用"}</span>
+            {t("电源计划")}<span className="hint">{power?.active ? t("当前生效") : t("服务不可用")}</span>
           </div>
           <div className="plan-list">
             {(power?.plans ?? []).map((plan) => (
@@ -131,31 +136,63 @@ export default function PerformancePage({
                 onClick={() => onPower(plan.guid)}
                 disabled={plan.active}
               >
-                <span>{plan.name}</span>
+                <span>{t(plan.name)}</span>
                 {plan.active ? <i className="plan-dot" /> : null}
               </button>
             ))}
             {!power?.plans.length ? (
-              <p className="muted">读取电源计划需要后台服务。</p>
+              <p className="muted">{t("读取电源计划需要后台服务。")}</p>
             ) : null}
           </div>
           <p className="panel-text">
-            「性能模式」即切换到高性能计划；也可直接选择平衡/节能。写入系统当前电源方案，不修改计划内容。
+            {t("「性能模式」即切换到高性能计划；也可直接选择平衡/节能。写入系统当前电源方案，不修改计划内容。")}
           </p>
           <label className="perf-field">
-            <span>性能叠加</span>
+            <span>{t("性能叠加")}</span>
             <button
               className={`toggle ${overlayActive ? "on" : ""}`}
               onClick={() => void toggleOverlay(!overlayActive)}
               aria-pressed={overlayActive}
-              aria-label="切换性能叠加"
+              aria-label={t("切换性能叠加")}
             >
               <i />
             </button>
-            <b>{overlayActive ? "最大性能" : "跟随系统"}</b>
+            <b>{overlayActive ? t("最大性能") : t("跟随系统")}</b>
           </label>
           <div className="perf-note">
-            使用 Windows 电源模式叠加（Power Overlay），不改写用户当前电源计划。
+            {t("使用 Windows 电源模式叠加（Power Overlay），不改写用户当前电源计划。")}
+          </div>
+          <label className="perf-field">
+            <span>{t("保持唤醒")}</span>
+            <button
+              className={`toggle ${config?.keepAwake ? "on" : ""}`}
+              onClick={() => onConfig({ keepAwake: !config?.keepAwake })}
+              aria-pressed={config?.keepAwake ?? false}
+              aria-label={t("切换保持唤醒")}
+            >
+              <i />
+            </button>
+            <b>{config?.keepAwake ? t("阻止睡眠") : t("跟随系统")}</b>
+          </label>
+          <div className="perf-note">
+            {t("使用 SetThreadExecutionState 阻止系统睡眠；屏幕仍可关闭。")}
+          </div>
+          <label className="perf-field">
+            <span>{t("高精度定时器")}</span>
+            <button
+              className={`toggle ${config?.timerResolution ? "on" : ""}`}
+              onClick={() =>
+                onConfig({ timerResolution: !config?.timerResolution })
+              }
+              aria-pressed={config?.timerResolution ?? false}
+              aria-label={t("切换高精度定时器")}
+            >
+              <i />
+            </button>
+            <b>{config?.timerResolution ? "0.5 ms" : t("系统默认")}</b>
+          </label>
+          <div className="perf-note">
+            {t("请求 NtSetTimerResolution(5000)；Windows 10/11 的计时器分辨率行为可能按进程生效。")}
           </div>
         </div>
 
@@ -166,17 +203,16 @@ export default function PerformancePage({
               className={`toggle ${config?.probalance ? "on" : ""}`}
               onClick={() => onConfig({ probalance: !config?.probalance })}
               aria-pressed={config?.probalance ?? false}
-              aria-label="切换 ProBalance"
+              aria-label={t("切换 ProBalance")}
             >
               <i />
             </button>
           </div>
           <p className="panel-text">
-            高负载时把连续 3 秒占用超过 2% 的后台进程降到「低于正常」，负载回落后恢复原优先级；
-            前台进程不动，系统关键进程不动。
+            {t("高负载时把连续 3 秒占用超过 2% 的后台进程降到「低于正常」，负载回落后恢复原优先级；前台进程不动，系统关键进程不动。")}
           </p>
           <label className="perf-field">
-            <span>触发阈值</span>
+            <span>{t("触发阈值")}</span>
             <input
               type="range"
               min={50}
@@ -190,7 +226,7 @@ export default function PerformancePage({
             <b>{config?.probalanceThreshold ?? 70}%</b>
           </label>
           <label className="perf-field">
-            <span>最多压制</span>
+            <span>{t("最多压制")}</span>
             <input
               type="number"
               min={1}
@@ -198,10 +234,10 @@ export default function PerformancePage({
               value={config?.probalanceMax ?? 8}
               onChange={(event) => onConfig({ probalanceMax: Number(event.target.value) })}
             />
-            <b>个</b>
+            <b>{t("个", "procs")}</b>
           </label>
           <label className="perf-field">
-            <span>最长保持</span>
+            <span>{t("最长保持")}</span>
             <input
               type="number"
               min={10}
@@ -210,10 +246,10 @@ export default function PerformancePage({
               value={config?.probalanceMaxSecs ?? 60}
               onChange={(event) => onConfig({ probalanceMaxSecs: Number(event.target.value) })}
             />
-            <b>秒</b>
+            <b>{t("秒")}</b>
           </label>
           <label className="perf-field">
-            <span>排除名单</span>
+            <span>{t("排除名单")}</span>
             <input
               defaultValue={(config?.probalanceExclusions ?? []).join(", ")}
               placeholder="game.exe, chrome.exe"
@@ -228,43 +264,43 @@ export default function PerformancePage({
             />
           </label>
           <div className="perf-note">
-            自动调整写入账本，来源标记为 <span className="mono">probalance</span>。
-            服务与前台子进程不会被压制。
+            {t("自动调整写入账本，来源标记为")} <span className="mono">probalance</span>.{" "}
+            {t("服务与前台子进程不会被压制。")}
           </div>
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            智能内存整理<span className="hint">EmptyWorkingSet</span>
+            {t("智能内存整理")}<span className="hint">EmptyWorkingSet</span>
           </div>
           <p className="panel-text">
-            对工作集超过阈值的可管理进程回收工作集。前台正在使用的程序不会被强制整理。
+            {t("对工作集超过阈值的可管理进程回收工作集。前台正在使用的程序不会被强制整理。")}
           </p>
           <div className="trim-row">
             <button
               className="btn primary"
               onClick={() => onTrim(config?.memTrimMinMb ?? 200)}
             >
-              立即整理
+              {t("立即整理")}
             </button>
             <span className="muted">
-              阈值 {config?.memTrimMinMb ?? 200} MB
+              {t("阈值")} {config?.memTrimMinMb ?? 200} MB
             </span>
           </div>
           <label className="perf-field">
-            <span>自动整理</span>
+            <span>{t("自动整理")}</span>
             <button
               className={`toggle ${config?.memTrimAuto ? "on" : ""}`}
               onClick={() => onConfig({ memTrimAuto: !config?.memTrimAuto })}
               aria-pressed={config?.memTrimAuto ?? false}
-              aria-label="切换自动内存整理"
+              aria-label={t("切换自动内存整理")}
             >
               <i />
             </button>
-            <b>每 {config?.memTrimIntervalMin ?? 30} 分钟</b>
+            <b>{t("每")} {config?.memTrimIntervalMin ?? 30} {t("分钟")}</b>
           </label>
           <label className="perf-field">
-            <span>整理阈值</span>
+            <span>{t("整理阈值")}</span>
             <input
               type="number"
               min={50}
@@ -278,19 +314,19 @@ export default function PerformancePage({
             <b>MB</b>
           </label>
           <div className="perf-note">
-            自动整理默认关闭，只对工作集超过阈值的进程执行；结果写入服务日志。
+            {t("自动整理默认关闭，只对工作集超过阈值的进程执行；结果写入服务日志。")}
           </div>
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            默认动作<span className="hint">仅新进程</span>
+            {t("默认动作")}<span className="hint">{t("仅新进程")}</span>
           </div>
           <p className="panel-text">
-            没有规则命中时，新出现的进程使用这里的默认值；不会覆盖已有进程，也不影响手动调整。
+            {t("没有规则命中时，新出现的进程使用这里的默认值；不会覆盖已有进程，也不影响手动调整。")}
           </p>
           <label className="perf-field">
-            <span>默认优先级</span>
+            <span>{t("默认优先级")}</span>
             <select
               value={config?.defaultPriority ?? ""}
               onChange={(event) =>
@@ -302,13 +338,13 @@ export default function PerformancePage({
             >
               {DEFAULT_PRIORITIES.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
               ))}
             </select>
           </label>
           <label className="perf-field">
-            <span>默认亲和性</span>
+            <span>{t("默认亲和性")}</span>
             <select
               value={affinityValue(topology, config?.defaultAffinity ?? null)}
               onChange={(event) => {
@@ -324,41 +360,41 @@ export default function PerformancePage({
                 });
               }}
             >
-              <option value="">不设置</option>
-              <option value="all">全部逻辑核</option>
-              <option value="p">仅 P 核</option>
-              <option value="e">仅 E 核</option>
+              <option value="">{t("不设置")}</option>
+              <option value="all">{t("全部逻辑核")}</option>
+              <option value="p">{t("仅 P 核")}</option>
+              <option value="e">{t("仅 E 核")}</option>
               {affinityValue(topology, config?.defaultAffinity ?? null) === "custom" ? (
-                <option value="custom">自定义（保留）</option>
+                <option value="custom">{t("自定义（保留）")}</option>
               ) : null}
             </select>
           </label>
           <div className="perf-note">
-            默认动作来源标记为 <span className="mono">default</span>，可在事件页撤销。
+            {t("默认动作来源标记为")} <span className="mono">default</span>{t("可在事件页撤销。")}
           </div>
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            游戏模式<span className="hint">前台触发</span>
+            {t("游戏模式")}<span className="hint">{t("前台触发")}</span>
           </div>
           <p className="panel-text">
-            前台进程匹配列表时切到「最大性能」叠加；匹配消失后恢复。只改叠加，不切换用户电源计划。
+            {t("前台进程匹配列表时切到「最大性能」叠加；匹配消失后恢复。只改叠加，不切换用户电源计划。")}
           </p>
           <label className="perf-field">
-            <span>启用</span>
+            <span>{t("启用")}</span>
             <button
               className={`toggle ${config?.gamingMode ? "on" : ""}`}
               onClick={() => onConfig({ gamingMode: !config?.gamingMode })}
               aria-pressed={config?.gamingMode ?? false}
-              aria-label="切换游戏模式"
+              aria-label={t("切换游戏模式")}
             >
               <i />
             </button>
-            <b>{config?.gamingMode ? "开" : "关"}</b>
+            <b>{config?.gamingMode ? t("开") : t("关")}</b>
           </label>
           <label className="perf-field">
-            <span>游戏列表</span>
+            <span>{t("游戏列表")}</span>
             <input
               defaultValue={(config?.gamingPatterns ?? []).join(", ")}
               placeholder="game.exe, escape*.exe"
@@ -373,28 +409,28 @@ export default function PerformancePage({
             />
           </label>
           <div className="perf-note">
-            支持 <span className="mono">*</span> <span className="mono">?</span> 通配；
-            依赖服务取到前台进程（SYSTEM 服务时由 UI 传入）。
+            {t("支持")} <span className="mono">*</span> <span className="mono">?</span> {t("通配；")}
+            {t("依赖服务取到前台进程（SYSTEM 服务时由 UI 传入）。")}
           </div>
         </div>
 
         <div className="panel">
-          <div className="panel-head">当前状态</div>
+          <div className="panel-head">{t("当前状态")}</div>
           <div className="perf-status">
             <div>
-              <span>服务</span>
+              <span>{t("服务")}</span>
               <b>{snapshot?.sampledBy ?? "—"}</b>
             </div>
             <div>
-              <span>采样</span>
+              <span>{t("采样")}</span>
               <b>1 Hz</b>
             </div>
             <div>
-              <span>进程</span>
+              <span>{t("进程")}</span>
               <b>{snapshot?.processCount ?? "—"}</b>
             </div>
             <div>
-              <span>内存占用</span>
+              <span>{t("内存占用")}</span>
               <b>{formatGB(used)}</b>
             </div>
           </div>
@@ -403,12 +439,12 @@ export default function PerformancePage({
             onClick={() =>
               notify(
                 "success",
-                "性能页已就绪",
-                "电源计划、ProBalance 与内存整理均由后台服务执行",
+                t("性能页已就绪"),
+                t("电源计划、ProBalance 与内存整理均由后台服务执行"),
               )
             }
           >
-            服务说明
+            {t("服务说明")}
           </button>
         </div>
       </div>

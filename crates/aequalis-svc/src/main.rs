@@ -30,12 +30,20 @@ use aequalis_ipc::{
 };
 use aequalis_store::{DesiredState, Store};
 use aequalis_win::{
-    read_affinity, read_priority, set_affinity, set_priority, topology, Priority, Sampler,
+    list_threads, read_affinity, read_cpu_sets, read_efficiency, read_gpu_priority,
+    read_io_priority, read_memory_priority, read_priority, set_affinity, set_cpu_sets,
+    set_efficiency, set_gpu_priority, set_io_priority, set_memory_priority, set_priority,
+    set_suspended, set_thread_affinity, set_thread_boost, set_thread_priority, topology, Priority,
+    Sampler,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
@@ -51,7 +59,9 @@ struct ServiceState {
     fps: Option<Arc<fps_etw::FpsCounter>>,
     foreground: Arc<AtomicU32>,
     cpu_limits: Arc<Mutex<HashMap<(u32, u64), isize>>>,
+    suspended: Arc<Mutex<HashSet<(u32, u64)>>>,
     service_sid: Option<Vec<u8>>,
+    allowed_client_image: Option<PathBuf>,
     enforce_auth: bool,
 }
 
@@ -71,7 +81,8 @@ fn main() {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "aequalis-svc 0.1.0 — --dump | --probe | --bench | --allow-any-client | --service"
+            "aequalis-svc {} — --dump | --probe | --bench | --allow-any-client | --service",
+            env!("CARGO_PKG_VERSION")
         );
         return;
     }
@@ -173,7 +184,32 @@ fn apply_desired(snapshot: &mut Snapshot, desired: &HashMap<(u32, u64), DesiredS
                 .map(|mask| format!("0x{mask:X}") == want)
                 .unwrap_or(false)
         });
-        process.drifted = !(priority_ok && affinity_ok);
+        let efficiency_ok = state
+            .efficiency
+            .as_deref()
+            .map_or(true, |want| process.efficiency_mode == Some(want == "on"));
+        let io_ok = state
+            .io_priority
+            .as_deref()
+            .map_or(true, |want| process.io_priority.as_deref() == Some(want));
+        let memory_ok = state.memory_priority.as_deref().map_or(true, |want| {
+            process.memory_priority.as_deref() == Some(want)
+        });
+        let cpu_ok = state
+            .cpu_sets
+            .as_deref()
+            .map_or(true, |want| cpu_sets_text(&process.cpu_sets) == want);
+        let gpu_ok = state
+            .gpu_priority
+            .as_deref()
+            .map_or(true, |want| process.gpu_priority.as_deref() == Some(want));
+        process.drifted = !(priority_ok
+            && affinity_ok
+            && efficiency_ok
+            && io_ok
+            && memory_ok
+            && cpu_ok
+            && gpu_ok);
     }
 }
 
@@ -183,11 +219,7 @@ struct ProBalanceState {
     lowered: HashMap<(u32, u64), (String, Instant)>,
 }
 
-fn in_foreground_tree(
-    process: &ProcInfo,
-    processes: &[ProcInfo],
-    foreground: u32,
-) -> bool {
+fn in_foreground_tree(process: &ProcInfo, processes: &[ProcInfo], foreground: u32) -> bool {
     let mut cursor = process.parent_pid;
     for _ in 0..8 {
         if cursor == 0 {
@@ -329,7 +361,9 @@ fn probalance_tick(
                         "probalance",
                         format!("ProBalance: {}", result.message),
                     );
-                    state.lowered.insert(key, (original.to_string(), Instant::now()));
+                    state
+                        .lowered
+                        .insert(key, (original.to_string(), Instant::now()));
                     state.hot.remove(&key);
                 }
                 Err(err) => {
@@ -411,13 +445,281 @@ fn rule_condition_met(
     }
 }
 
+fn watchdog_tick(
+    snapshot: &Snapshot,
+    rules: &[Rule],
+    store: &Arc<Mutex<Store>>,
+    invalidator: &Arc<Mutex<HashSet<u32>>>,
+    counters: &mut HashMap<(u32, u64, String), u32>,
+    foreground_pid: Option<u32>,
+    on_ac: bool,
+) {
+    let mut next = HashMap::new();
+    for rule in rules {
+        let Some(threshold) = rule.watchdog_cpu else {
+            continue;
+        };
+        if !rule.enabled || rule.watchdog_action == "none" {
+            continue;
+        }
+        for process in &snapshot.processes {
+            if process.pid <= 4
+                || process.is_critical
+                || !process.access
+                || !rule_matches_process(rule, process)
+                || !rule_condition_met(rule, process, foreground_pid, on_ac)
+                || process.cpu_percent < threshold
+            {
+                continue;
+            }
+            let key = (process.pid, process.start_time, rule.id.clone());
+            let count = counters.get(&key).copied().unwrap_or(0).saturating_add(1);
+            if count < rule.watchdog_secs.max(1) {
+                next.insert(key, count);
+                continue;
+            }
+            match rule.watchdog_action.as_str() {
+                "lower" => {
+                    if process.priority.as_deref() != Some("belowNormal") {
+                        match set_priority(
+                            process.pid,
+                            process.start_time,
+                            Priority::BelowNormal,
+                            false,
+                        ) {
+                            Ok(result) => push_event(
+                                store,
+                                invalidator,
+                                process.pid,
+                                process.start_time,
+                                process.name.clone(),
+                                "priority",
+                                result.before.clone(),
+                                result.after.clone(),
+                                &format!("watchdog:{}", rule.id),
+                                format!(
+                                    "Watchdog: {}% ≥ {}% 持续 {} 秒，降低优先级",
+                                    process.cpu_percent, threshold, rule.watchdog_secs
+                                ),
+                            ),
+                            Err(err) => {
+                                log_line(&format!("watchdog lower {} failed: {err}", process.name))
+                            }
+                        }
+                    }
+                }
+                "terminate" => {
+                    match aequalis_win::terminate_process(process.pid, process.start_time) {
+                        Ok(()) => log_line(&format!(
+                            "watchdog {}: terminated {} ({}% ≥ {}% for {}s)",
+                            rule.name,
+                            process.name,
+                            process.cpu_percent,
+                            threshold,
+                            rule.watchdog_secs
+                        )),
+                        Err(err) => log_line(&format!(
+                            "watchdog {}: terminate {} failed: {err}",
+                            rule.name, process.name
+                        )),
+                    }
+                }
+                "notify" => log_line(&format!(
+                    "watchdog {}: {} {}% ≥ {}% for {}s",
+                    rule.name, process.name, process.cpu_percent, threshold, rule.watchdog_secs
+                )),
+                _ => {}
+            }
+            next.insert(key, 0);
+        }
+    }
+    *counters = next;
+}
+
+#[derive(Clone, Default)]
+struct ConditionalApplied {
+    priority: Option<String>,
+    affinity: Option<u64>,
+    efficiency: Option<bool>,
+    io_priority: Option<String>,
+    memory_priority: Option<String>,
+    cpu_sets: Vec<u32>,
+    gpu_priority: Option<String>,
+}
+
+fn cpu_sets_text(ids: &[u32]) -> String {
+    if ids.is_empty() {
+        "default".to_string()
+    } else {
+        ids.iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn parse_cpu_sets(text: &str) -> Vec<u32> {
+    text.split(',')
+        .filter_map(|part| part.trim().parse::<u32>().ok())
+        .collect()
+}
+
+type ConditionalState = HashMap<(u32, u64, String), ConditionalApplied>;
+
+fn restore_conditional(
+    rule: &Rule,
+    process: &mut ProcInfo,
+    applied: &ConditionalApplied,
+    store: &Arc<Mutex<Store>>,
+    invalidator: &Arc<Mutex<HashSet<u32>>>,
+) {
+    let source = format!("rule:{}", rule.id);
+    if let (Some(want), Some(original)) = (&rule.priority, &applied.priority) {
+        if process.priority.as_deref() == Some(want.as_str()) {
+            if let Some(priority) = Priority::parse(original) {
+                if let Ok(result) = set_priority(process.pid, process.start_time, priority, false) {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "priority",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」条件失效，恢复原优先级", rule.name),
+                    );
+                    process.priority = result.after.clone();
+                }
+            }
+        }
+    }
+    if let (Some(text), Some(original)) = (&rule.affinity, &applied.affinity) {
+        if parse_mask(text) == process.affinity_mask {
+            if let Ok(result) = set_affinity(process.pid, process.start_time, *original) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "affinity",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原亲和性", rule.name),
+                );
+                process.affinity_mask = Some(*original);
+            }
+        }
+    }
+    if let (Some(enabled), Some(original)) = (rule.efficiency_mode, applied.efficiency) {
+        if process.efficiency_mode == Some(enabled) {
+            if let Ok(result) = set_efficiency(process.pid, process.start_time, original) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "efficiency",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原 Efficiency Mode", rule.name),
+                );
+                process.efficiency_mode = Some(original);
+            }
+        }
+    }
+    if let (Some(level), Some(original)) = (&rule.io_priority, &applied.io_priority) {
+        if process.io_priority.as_deref() == Some(level.as_str()) {
+            if let Ok(result) = set_io_priority(process.pid, process.start_time, original) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "io_priority",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原 I/O 优先级", rule.name),
+                );
+                process.io_priority = Some(original.clone());
+            }
+        }
+    }
+    if let (Some(level), Some(original)) = (&rule.memory_priority, &applied.memory_priority) {
+        if process.memory_priority.as_deref() == Some(level.as_str()) {
+            if let Ok(result) = set_memory_priority(process.pid, process.start_time, original) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "memory_priority",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原内存优先级", rule.name),
+                );
+                process.memory_priority = Some(original.clone());
+            }
+        }
+    }
+    if let Some(ids) = &rule.cpu_sets {
+        if process.cpu_sets == *ids {
+            if let Ok(result) = set_cpu_sets(process.pid, process.start_time, &applied.cpu_sets) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "cpu_sets",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原 CPU Sets", rule.name),
+                );
+                process.cpu_sets = applied.cpu_sets.clone();
+            }
+        }
+    }
+    if let (Some(level), Some(original)) = (&rule.gpu_priority, &applied.gpu_priority) {
+        if process.gpu_priority.as_deref() == Some(level.as_str()) {
+            if let Ok(result) = set_gpu_priority(process.pid, process.start_time, original) {
+                push_event(
+                    store,
+                    invalidator,
+                    process.pid,
+                    process.start_time,
+                    process.name.clone(),
+                    "gpu_priority",
+                    result.before.clone(),
+                    result.after.clone(),
+                    &source,
+                    format!("规则「{}」条件失效，恢复原 GPU 优先级", rule.name),
+                );
+                process.gpu_priority = result.after.clone();
+            }
+        }
+    }
+}
+
 fn apply_rules(
     rules: &[Rule],
     defaults: &DefaultActions,
     store: &Arc<Mutex<Store>>,
     invalidator: &Arc<Mutex<HashSet<u32>>>,
+    cpu_limits: &Arc<Mutex<HashMap<(u32, u64), isize>>>,
     snapshot: &mut Snapshot,
     known: &mut HashSet<(u32, u64)>,
+    conditional: &mut ConditionalState,
     apply_all: bool,
     foreground_pid: Option<u32>,
     on_ac: bool,
@@ -429,14 +731,7 @@ fn apply_rules(
             let count = snapshot
                 .processes
                 .iter()
-                .filter(|process| {
-                    process.pid > 4
-                        && aequalis_core::rule_matches(
-                            rule,
-                            &process.name,
-                            process.image.as_deref(),
-                        )
-                })
+                .filter(|process| process.pid > 4 && rule_matches_process(rule, process))
                 .count();
             instance_counts.insert(rule.id.clone(), count);
         }
@@ -453,14 +748,21 @@ fn apply_rules(
             if !rule.enabled {
                 continue;
             }
-            let conditional = rule.foreground_only || rule.power_source != "any";
-            if !apply_all && !is_new && !conditional {
+            let is_conditional = rule.foreground_only || rule.power_source != "any";
+            if !apply_all && !is_new && !is_conditional {
                 continue;
             }
-            if !aequalis_core::rule_matches(rule, &process.name, process.image.as_deref()) {
+            if !rule_matches_process(rule, process) {
                 continue;
             }
             if !rule_condition_met(rule, process, foreground_pid, on_ac) {
+                if is_conditional {
+                    if let Some(applied) =
+                        conditional.remove(&(process.pid, process.start_time, rule.id.clone()))
+                    {
+                        restore_conditional(rule, process, &applied, store, invalidator);
+                    }
+                }
                 continue;
             }
             if is_new && !apply_all {
@@ -481,7 +783,44 @@ fn apply_rules(
                     }
                 }
             }
-            applied |= apply_rule_to_process(store, invalidator, rule, process);
+            let before = ConditionalApplied {
+                priority: process.priority.clone(),
+                affinity: process.affinity_mask,
+                efficiency: process.efficiency_mode,
+                io_priority: process.io_priority.clone(),
+                memory_priority: process.memory_priority.clone(),
+                cpu_sets: process.cpu_sets.clone(),
+                gpu_priority: process.gpu_priority.clone(),
+            };
+            let changed = apply_rule_to_process(store, invalidator, rule, process);
+            if changed && is_conditional {
+                conditional.insert((process.pid, process.start_time, rule.id.clone()), before);
+            }
+            if let Some(percent) = rule.cpu_limit {
+                let key = (process.pid, process.start_time);
+                let mut limits = cpu_limits.lock().ok();
+                if limits
+                    .as_ref()
+                    .is_some_and(|limits| !limits.contains_key(&key))
+                {
+                    match aequalis_win::apply_cpu_limit(process.pid, process.start_time, percent) {
+                        Ok(handle) => {
+                            if let Some(limits) = limits.as_mut() {
+                                limits.insert(key, handle);
+                            }
+                            log_line(&format!(
+                                "rule {}: CPU limit {}% on {}",
+                                rule.name, percent, process.name
+                            ));
+                        }
+                        Err(err) => log_line(&format!(
+                            "rule {}: CPU limit on {} failed: {err}",
+                            rule.name, process.name
+                        )),
+                    }
+                }
+            }
+            applied |= changed;
         }
 
         // Defaults only catch genuinely new processes; never re-apply on the
@@ -491,6 +830,12 @@ fn apply_rules(
         }
     }
     *known = next_known;
+    conditional.retain(|(pid, start, _), _| {
+        snapshot
+            .processes
+            .iter()
+            .any(|process| process.pid == *pid && process.start_time == *start)
+    });
 }
 
 fn apply_defaults(
@@ -608,6 +953,141 @@ fn apply_rule_to_process(
         }
     }
 
+    if let Some(enabled) = rule.efficiency_mode {
+        if process.efficiency_mode != Some(enabled) {
+            match set_efficiency(process.pid, process.start_time, enabled) {
+                Ok(result) => {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "efficiency",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」: {}", rule.name, result.message),
+                    );
+                    process.efficiency_mode = Some(enabled);
+                    changed = true;
+                }
+                Err(err) => log_line(&format!(
+                    "rule {} efficiency on {} failed: {err}",
+                    rule.id, process.name
+                )),
+            }
+        }
+    }
+
+    if let Some(level) = &rule.io_priority {
+        if process.io_priority.as_deref() != Some(level.as_str()) {
+            match aequalis_win::set_io_priority(process.pid, process.start_time, level) {
+                Ok(result) => {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "io_priority",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」: {}", rule.name, result.message),
+                    );
+                    process.io_priority = Some(level.clone());
+                    changed = true;
+                }
+                Err(err) => log_line(&format!(
+                    "rule {} io priority on {} failed: {err}",
+                    rule.id, process.name
+                )),
+            }
+        }
+    }
+
+    if let Some(level) = &rule.memory_priority {
+        if process.memory_priority.as_deref() != Some(level.as_str()) {
+            match aequalis_win::set_memory_priority(process.pid, process.start_time, level) {
+                Ok(result) => {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "memory_priority",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」: {}", rule.name, result.message),
+                    );
+                    process.memory_priority = Some(level.clone());
+                    changed = true;
+                }
+                Err(err) => log_line(&format!(
+                    "rule {} memory priority on {} failed: {err}",
+                    rule.id, process.name
+                )),
+            }
+        }
+    }
+
+    if let Some(ids) = &rule.cpu_sets {
+        if process.cpu_sets != *ids {
+            match set_cpu_sets(process.pid, process.start_time, ids) {
+                Ok(result) => {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "cpu_sets",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」: {}", rule.name, result.message),
+                    );
+                    process.cpu_sets = ids.clone();
+                    changed = true;
+                }
+                Err(err) => log_line(&format!(
+                    "rule {} cpu sets on {} failed: {err}",
+                    rule.id, process.name
+                )),
+            }
+        }
+    }
+
+    if let Some(level) = &rule.gpu_priority {
+        if process.gpu_priority.as_deref() != Some(level.as_str()) {
+            match set_gpu_priority(process.pid, process.start_time, level) {
+                Ok(result) => {
+                    push_event(
+                        store,
+                        invalidator,
+                        process.pid,
+                        process.start_time,
+                        process.name.clone(),
+                        "gpu_priority",
+                        result.before.clone(),
+                        result.after.clone(),
+                        &source,
+                        format!("规则「{}」: {}", rule.name, result.message),
+                    );
+                    process.gpu_priority = result.after.clone();
+                    changed = true;
+                }
+                Err(err) => log_line(&format!(
+                    "rule {} gpu priority on {} failed: {err}",
+                    rule.id, process.name
+                )),
+            }
+        }
+    }
+
     if changed {
         if let Ok(store) = store.lock() {
             let _ = store.bump_rule_hit(&rule.id, now_ms());
@@ -626,10 +1106,18 @@ fn refresh_rules(state: &ServiceState) {
     }
 }
 
+fn rule_matches_process(rule: &Rule, process: &ProcInfo) -> bool {
+    aequalis_core::rule_matches_full(
+        rule,
+        &process.name,
+        process.image.as_deref(),
+        process.command_line.as_deref(),
+        process.publisher.as_deref(),
+    )
+}
+
 fn rule_matches_now(rule: &Rule, process: &ProcInfo) -> bool {
-    process.pid > 4
-        && !process.is_critical
-        && aequalis_core::rule_matches(rule, &process.name, process.image.as_deref())
+    process.pid > 4 && !process.is_critical && rule_matches_process(rule, process)
 }
 
 fn rule_match_info(process: &ProcInfo) -> RuleMatch {
@@ -643,6 +1131,15 @@ fn rule_match_info(process: &ProcInfo) -> RuleMatch {
 }
 
 fn apply_rule_now(state: &ServiceState, rule: &Rule) -> RuleApplyResult {
+    // Conditional rules are owned by the sampler tick so original values can
+    // be recorded for rollback when the condition later turns false.
+    if rule.foreground_only || rule.power_source != "any" {
+        return RuleApplyResult {
+            matched: 0,
+            applied: 0,
+            message: "条件规则将在下一采样周期按条件应用".to_string(),
+        };
+    }
     let processes: Vec<ProcInfo> = state
         .snapshot
         .read()
@@ -650,8 +1147,18 @@ fn apply_rule_now(state: &ServiceState, rule: &Rule) -> RuleApplyResult {
         .unwrap_or_default();
     let mut matched = 0u32;
     let mut applied = 0u32;
+    let cached = state.foreground.load(Ordering::Relaxed);
+    let foreground_pid = if cached != 0 {
+        Some(cached)
+    } else {
+        aequalis_win::foreground_pid()
+    };
+    let on_ac = aequalis_win::on_ac_power();
     for mut process in processes {
         if !rule_matches_now(rule, &process) {
+            continue;
+        }
+        if !rule_condition_met(rule, &process, foreground_pid, on_ac) {
             continue;
         }
         matched += 1;
@@ -750,8 +1257,8 @@ fn serve(enforce_auth: bool) {
     };
 
     let foreground = Arc::new(AtomicU32::new(0));
-    let cpu_limits: Arc<Mutex<HashMap<(u32, u64), isize>>> =
-        Arc::new(Mutex::new(HashMap::new()));
+    let cpu_limits: Arc<Mutex<HashMap<(u32, u64), isize>>> = Arc::new(Mutex::new(HashMap::new()));
+    let suspended: Arc<Mutex<HashSet<(u32, u64)>>> = Arc::new(Mutex::new(HashSet::new()));
     {
         let snapshot = Arc::clone(&snapshot);
         let store = Arc::clone(&store);
@@ -760,6 +1267,7 @@ fn serve(enforce_auth: bool) {
         let config = Arc::clone(&config);
         let foreground_task = Arc::clone(&foreground);
         let cpu_limits_task = Arc::clone(&cpu_limits);
+        let suspended_task = Arc::clone(&suspended);
         thread::spawn(move || {
             let _ = sampler.sample();
             let mut known: HashSet<(u32, u64)> = HashSet::new();
@@ -767,6 +1275,9 @@ fn serve(enforce_auth: bool) {
             let mut probalance = ProBalanceState::default();
             let mut last_trim = Instant::now();
             let mut gaming_active = false;
+            let mut watchdog: HashMap<(u32, u64, String), u32> = HashMap::new();
+            let mut conditional = ConditionalState::new();
+            let mut timer_resolution_applied: Option<bool> = None;
             loop {
                 if etw_active {
                     let _ = etw_rx.recv_timeout(Duration::from_millis(1000));
@@ -813,9 +1324,10 @@ fn serve(enforce_auth: bool) {
                                 .map(|process| process.name.as_str())
                         })
                         .is_some_and(|name| {
-                            current.gaming_patterns.iter().any(|pattern| {
-                                aequalis_core::wildcard_match(pattern, name)
-                            })
+                            current
+                                .gaming_patterns
+                                .iter()
+                                .any(|pattern| aequalis_core::wildcard_match(pattern, name))
                         });
                 if gaming_match != gaming_active {
                     match aequalis_win::set_overlay_performance(gaming_match) {
@@ -829,19 +1341,56 @@ fn serve(enforce_auth: bool) {
                         Err(err) => log_line(&format!("gaming mode overlay failed: {err}")),
                     }
                 }
+                aequalis_win::set_keep_awake(current.keep_awake);
+                if timer_resolution_applied != Some(current.timer_resolution) {
+                    match aequalis_win::set_timer_resolution(current.timer_resolution) {
+                        Ok((actual, current_res)) => {
+                            timer_resolution_applied = Some(current.timer_resolution);
+                            log_line(&format!(
+                                "timer resolution: {} (requested={}, actual={}, current={})",
+                                if current.timer_resolution {
+                                    "on"
+                                } else {
+                                    "off"
+                                },
+                                if current.timer_resolution {
+                                    5000
+                                } else {
+                                    15625
+                                },
+                                actual,
+                                current_res
+                            ));
+                        }
+                        Err(err) => log_line(&format!("timer resolution failed: {err}")),
+                    }
+                }
                 let rule_list = rules.read().map(|rules| rules.clone()).unwrap_or_default();
+                let on_ac = aequalis_win::on_ac_power();
                 apply_rules(
                     &rule_list,
                     &defaults,
                     &store,
                     &invalidator,
+                    &cpu_limits_task,
                     &mut next,
                     &mut known,
+                    &mut conditional,
                     apply_all,
                     foreground_pid,
-                    aequalis_win::on_ac_power(),
+                    on_ac,
                 );
                 apply_all = false;
+
+                watchdog_tick(
+                    &next,
+                    &rule_list,
+                    &store,
+                    &invalidator,
+                    &mut watchdog,
+                    foreground_pid,
+                    on_ac,
+                );
 
                 probalance_tick(
                     &next,
@@ -870,6 +1419,17 @@ fn serve(enforce_auth: bool) {
                         apply_desired(&mut next, &desired);
                     }
                 }
+                if let Ok(mut set) = suspended_task.lock() {
+                    let live: HashSet<(u32, u64)> = next
+                        .processes
+                        .iter()
+                        .map(|process| (process.pid, process.start_time))
+                        .collect();
+                    set.retain(|key| live.contains(key));
+                    for process in &mut next.processes {
+                        process.suspended = set.contains(&(process.pid, process.start_time));
+                    }
+                }
                 if let Ok(mut guard) = snapshot.write() {
                     *guard = next;
                 }
@@ -886,7 +1446,11 @@ fn serve(enforce_auth: bool) {
         fps,
         foreground,
         cpu_limits,
+        suspended,
         service_sid: aequalis_win::auth::current_user_sid(),
+        allowed_client_image: std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(|parent| parent.join("aequalis.exe"))),
         enforce_auth,
     });
 
@@ -907,6 +1471,29 @@ fn accept_client() -> Option<HANDLE> {
     let mut name: Vec<u16> = PIPE_PATH.encode_utf16().collect();
     name.push(0);
 
+    // A SYSTEM service's default DACL only lets SYSTEM/Administrators open the
+    // pipe. Interactive users must be able to connect without elevating the UI
+    // (the client image is still checked by authorize_client).
+    let mut descriptor = PSECURITY_DESCRIPTOR(std::ptr::null_mut());
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            w!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)"),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            None,
+        )
+    };
+    let security = if converted.is_ok() && !descriptor.0.is_null() {
+        Some(SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: false.into(),
+        })
+    } else {
+        log_line("pipe security descriptor conversion failed; using default DACL");
+        None
+    };
+
     let handle = unsafe {
         CreateNamedPipeW(
             PCWSTR(name.as_ptr()),
@@ -916,9 +1503,16 @@ fn accept_client() -> Option<HANDLE> {
             64 * 1024,
             64 * 1024,
             0,
-            None,
+            security
+                .as_ref()
+                .map(|value| value as *const SECURITY_ATTRIBUTES),
         )
     };
+    if !descriptor.0.is_null() {
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        }
+    }
     if handle.is_invalid() {
         log_line("CreateNamedPipeW failed");
         return None;
@@ -943,6 +1537,7 @@ fn is_client_connected(err: &windows::core::Error) -> bool {
 fn authorize_client(
     handle: HANDLE,
     service_sid: &Option<Vec<u8>>,
+    allowed_image: Option<&PathBuf>,
 ) -> Result<aequalis_win::auth::ClientIdentity, String> {
     let identity = aequalis_win::auth::client_identity(handle)?;
     let base = identity
@@ -956,6 +1551,15 @@ fn authorize_client(
             "客户端镜像 {base:?} 不在允许列表（只接受 aequalis.exe）"
         ));
     }
+    if let Some(expected) = allowed_image {
+        if !same_windows_path(&identity.image, expected) {
+            return Err(format!(
+                "客户端路径 {} 与允许的 {} 不一致",
+                identity.image,
+                expected.display()
+            ));
+        }
+    }
     if let Some(service_sid) = service_sid {
         if !aequalis_win::auth::is_system_sid(service_sid)
             && !aequalis_win::auth::same_sid(service_sid, &identity.user_sid)
@@ -964,6 +1568,15 @@ fn authorize_client(
         }
     }
     Ok(identity)
+}
+
+fn same_windows_path(client: &str, expected: &PathBuf) -> bool {
+    let client = client.replace('/', "\\").to_ascii_lowercase();
+    let expected = expected
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    client == expected
 }
 
 #[derive(Serialize)]
@@ -976,7 +1589,11 @@ struct SnapshotReply<'a> {
 
 fn handle_client(handle: HANDLE, state: Arc<ServiceState>) {
     if state.enforce_auth {
-        match authorize_client(handle, &state.service_sid) {
+        match authorize_client(
+            handle,
+            &state.service_sid,
+            state.allowed_client_image.as_ref(),
+        ) {
             Ok(identity) => {
                 log_line(&format!(
                     "client accepted: pid={} image={}",
@@ -1415,7 +2032,8 @@ fn dispatch(request: Request, state: &Arc<ServiceState>) -> Response {
             },
             Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
         },
-        "set_affinity" => match parse::<SetAffinityArgs>(request.args) {            Ok(args) => match set_affinity(args.pid, args.start_time, args.mask) {
+        "set_affinity" => match parse::<SetAffinityArgs>(request.args) {
+            Ok(args) => match set_affinity(args.pid, args.start_time, args.mask) {
                 Ok(result) => {
                     if result.before != result.after {
                         record(
@@ -1427,6 +2045,160 @@ fn dispatch(request: Request, state: &Arc<ServiceState>) -> Response {
                             result.message.clone(),
                         );
                     }
+                    Response::ok(id, to_value(&result))
+                }
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_efficiency" => match parse::<SetEfficiencyArgs>(request.args) {
+            Ok(args) => match aequalis_win::set_efficiency(args.pid, args.start_time, args.enabled)
+            {
+                Ok(result) => {
+                    if result.before != result.after {
+                        record(
+                            state,
+                            &args,
+                            "efficiency",
+                            result.before.clone(),
+                            result.after.clone(),
+                            result.message.clone(),
+                        );
+                    }
+                    Response::ok(id, to_value(&result))
+                }
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_io_priority" => match parse::<SetLevelArgs>(request.args) {
+            Ok(args) => match aequalis_win::set_io_priority(args.pid, args.start_time, &args.level)
+            {
+                Ok(result) => {
+                    if result.before != result.after {
+                        record(
+                            state,
+                            &args,
+                            "io_priority",
+                            result.before.clone(),
+                            result.after.clone(),
+                            result.message.clone(),
+                        );
+                    }
+                    Response::ok(id, to_value(&result))
+                }
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_memory_priority" => match parse::<SetLevelArgs>(request.args) {
+            Ok(args) => {
+                match aequalis_win::set_memory_priority(args.pid, args.start_time, &args.level) {
+                    Ok(result) => {
+                        if result.before != result.after {
+                            record(
+                                state,
+                                &args,
+                                "memory_priority",
+                                result.before.clone(),
+                                result.after.clone(),
+                                result.message.clone(),
+                            );
+                        }
+                        Response::ok(id, to_value(&result))
+                    }
+                    Err(err) => Response::err(id, err.code(), err.to_string()),
+                }
+            }
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "thread.list" => match parse::<ThreadListArgs>(request.args) {
+            Ok(args) => match list_threads(args.pid, args.start_time) {
+                Ok(threads) => Response::ok(id, to_value(&threads)),
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "thread.set_priority" => match parse::<ThreadPriorityArgs>(request.args) {
+            Ok(args) => {
+                match set_thread_priority(args.pid, args.start_time, args.tid, &args.priority) {
+                    Ok(result) => Response::ok(id, to_value(&result)),
+                    Err(err) => Response::err(id, err.code(), err.to_string()),
+                }
+            }
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "thread.set_boost" => match parse::<ThreadBoostArgs>(request.args) {
+            Ok(args) => match set_thread_boost(args.pid, args.start_time, args.tid, args.enabled) {
+                Ok(result) => Response::ok(id, to_value(&result)),
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "thread.set_affinity" => match parse::<ThreadAffinityArgs>(request.args) {
+            Ok(args) => match set_thread_affinity(args.pid, args.start_time, args.tid, args.mask) {
+                Ok(result) => Response::ok(id, to_value(&result)),
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_gpu_priority" => match parse::<SetLevelArgs>(request.args) {
+            Ok(args) => match set_gpu_priority(args.pid, args.start_time, &args.level) {
+                Ok(result) => {
+                    if result.before != result.after {
+                        record(
+                            state,
+                            &args,
+                            "gpu_priority",
+                            result.before.clone(),
+                            result.after.clone(),
+                            result.message.clone(),
+                        );
+                    }
+                    Response::ok(id, to_value(&result))
+                }
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_cpu_sets" => match parse::<SetCpuSetsArgs>(request.args) {
+            Ok(args) => match set_cpu_sets(args.pid, args.start_time, &args.ids) {
+                Ok(result) => {
+                    if result.before != result.after {
+                        record(
+                            state,
+                            &args,
+                            "cpu_sets",
+                            result.before.clone(),
+                            result.after.clone(),
+                            result.message.clone(),
+                        );
+                    }
+                    Response::ok(id, to_value(&result))
+                }
+                Err(err) => Response::err(id, err.code(), err.to_string()),
+            },
+            Err(message) => Response::err(id, error_code::INVALID_ARGUMENT, message),
+        },
+        "set_suspended" => match parse::<SetSuspendedArgs>(request.args) {
+            Ok(args) => match set_suspended(args.pid, args.start_time, args.suspended) {
+                Ok(result) => {
+                    if let Ok(mut set) = state.suspended.lock() {
+                        let key = (args.pid, args.start_time);
+                        if args.suspended {
+                            set.insert(key);
+                        } else {
+                            set.remove(&key);
+                        }
+                    }
+                    record(
+                        state,
+                        &args,
+                        if args.suspended { "suspend" } else { "resume" },
+                        result.before.clone(),
+                        result.after.clone(),
+                        result.message.clone(),
+                    );
                     Response::ok(id, to_value(&result))
                 }
                 Err(err) => Response::err(id, err.code(), err.to_string()),
@@ -1493,6 +2265,64 @@ struct CpuLimitArgs {
 }
 
 #[derive(Deserialize)]
+struct SetEfficiencyArgs {
+    pid: u32,
+    start_time: u64,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct SetLevelArgs {
+    pid: u32,
+    start_time: u64,
+    level: String,
+}
+
+#[derive(Deserialize)]
+struct SetCpuSetsArgs {
+    pid: u32,
+    start_time: u64,
+    ids: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct SetSuspendedArgs {
+    pid: u32,
+    start_time: u64,
+    suspended: bool,
+}
+
+#[derive(Deserialize)]
+struct ThreadListArgs {
+    pid: u32,
+    start_time: u64,
+}
+
+#[derive(Deserialize)]
+struct ThreadPriorityArgs {
+    pid: u32,
+    start_time: u64,
+    tid: u32,
+    priority: String,
+}
+
+#[derive(Deserialize)]
+struct ThreadBoostArgs {
+    pid: u32,
+    start_time: u64,
+    tid: u32,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct ThreadAffinityArgs {
+    pid: u32,
+    start_time: u64,
+    tid: u32,
+    mask: u64,
+}
+
+#[derive(Deserialize)]
 struct OverlaySetArgs {
     enabled: bool,
 }
@@ -1509,7 +2339,38 @@ fn rule_to_draft(rule: &Rule) -> RuleDraft {
         foreground_only: rule.foreground_only,
         power_source: rule.power_source.clone(),
         max_instances: rule.max_instances,
+        keep_running: rule.keep_running,
+        watchdog_cpu: rule.watchdog_cpu,
+        watchdog_secs: rule.watchdog_secs,
+        watchdog_action: rule.watchdog_action.clone(),
+        cpu_limit: rule.cpu_limit,
+        efficiency_mode: rule.efficiency_mode,
+        io_priority: rule.io_priority.clone(),
+        memory_priority: rule.memory_priority.clone(),
+        cpu_sets: rule.cpu_sets.clone(),
+        gpu_priority: rule.gpu_priority.clone(),
     }
+}
+
+fn glob_patterns_overlap(a: &str, b: &str) -> bool {
+    let a_has_wild = a.contains(['*', '?']);
+    let b_has_wild = b.contains(['*', '?']);
+    if !a_has_wild && !b_has_wild {
+        return a.eq_ignore_ascii_case(b);
+    }
+    if !a_has_wild {
+        return aequalis_core::wildcard_match(b, a);
+    }
+    if !b_has_wild {
+        return aequalis_core::wildcard_match(a, b);
+    }
+    let prefix_a = a.split(['*', '?']).next().unwrap_or("").to_lowercase();
+    let prefix_b = b.split(['*', '?']).next().unwrap_or("").to_lowercase();
+    let suffix_a = a.rsplit(['*', '?']).next().unwrap_or("").to_lowercase();
+    let suffix_b = b.rsplit(['*', '?']).next().unwrap_or("").to_lowercase();
+    let prefix_ok = prefix_a.starts_with(&prefix_b) || prefix_b.starts_with(&prefix_a);
+    let suffix_ok = suffix_a.ends_with(&suffix_b) || suffix_b.ends_with(&suffix_a);
+    prefix_ok && suffix_ok
 }
 
 fn detect_conflicts(state: &ServiceState, new_rule: &Rule) -> Vec<String> {
@@ -1524,21 +2385,68 @@ fn detect_conflicts(state: &ServiceState, new_rule: &Rule) -> Vec<String> {
     };
 
     let mut out = Vec::new();
+    for other in &rules {
+        if !other.enabled || other.id == new_rule.id {
+            continue;
+        }
+        if other.match_kind != new_rule.match_kind {
+            continue;
+        }
+        let priority_diff = new_rule.priority.is_some() && new_rule.priority != other.priority;
+        let affinity_diff = new_rule.affinity.is_some() && new_rule.affinity != other.affinity;
+        let efficiency_diff =
+            new_rule.efficiency_mode.is_some() && new_rule.efficiency_mode != other.efficiency_mode;
+        let io_diff = new_rule.io_priority.is_some() && new_rule.io_priority != other.io_priority;
+        let memory_diff =
+            new_rule.memory_priority.is_some() && new_rule.memory_priority != other.memory_priority;
+        let cpu_diff = new_rule.cpu_sets.is_some() && new_rule.cpu_sets != other.cpu_sets;
+        let gpu_diff =
+            new_rule.gpu_priority.is_some() && new_rule.gpu_priority != other.gpu_priority;
+        if (priority_diff
+            || affinity_diff
+            || efficiency_diff
+            || io_diff
+            || memory_diff
+            || cpu_diff
+            || gpu_diff)
+            && glob_patterns_overlap(&new_rule.match_pattern, &other.match_pattern)
+        {
+            out.push(format!(
+                "「{}」与「{}」的模式可能重叠，但动作不同",
+                new_rule.name, other.name
+            ));
+        }
+    }
     for process in &snapshot.processes {
-        if !aequalis_core::rule_matches(new_rule, &process.name, process.image.as_deref()) {
+        if !rule_matches_process(new_rule, process) {
             continue;
         }
         for other in &rules {
             if !other.enabled || other.id == new_rule.id {
                 continue;
             }
-            if !aequalis_core::rule_matches(other, &process.name, process.image.as_deref()) {
+            if !rule_matches_process(other, process) {
                 continue;
             }
-            let priority_diff =
-                new_rule.priority.is_some() && new_rule.priority != other.priority;
+            let priority_diff = new_rule.priority.is_some() && new_rule.priority != other.priority;
             let affinity_diff = new_rule.affinity.is_some() && new_rule.affinity != other.affinity;
-            if priority_diff || affinity_diff {
+            let efficiency_diff = new_rule.efficiency_mode.is_some()
+                && new_rule.efficiency_mode != other.efficiency_mode;
+            let io_diff =
+                new_rule.io_priority.is_some() && new_rule.io_priority != other.io_priority;
+            let memory_diff = new_rule.memory_priority.is_some()
+                && new_rule.memory_priority != other.memory_priority;
+            let cpu_diff = new_rule.cpu_sets.is_some() && new_rule.cpu_sets != other.cpu_sets;
+            let gpu_diff =
+                new_rule.gpu_priority.is_some() && new_rule.gpu_priority != other.gpu_priority;
+            if priority_diff
+                || affinity_diff
+                || efficiency_diff
+                || io_diff
+                || memory_diff
+                || cpu_diff
+                || gpu_diff
+            {
                 out.push(format!(
                     "「{}」与「{}」会同时命中 {}，但动作不同",
                     new_rule.name, other.name, process.name
@@ -1711,6 +2619,42 @@ impl Identified for SetAffinityArgs {
     }
 }
 
+impl Identified for SetEfficiencyArgs {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn start_time(&self) -> u64 {
+        self.start_time
+    }
+}
+
+impl Identified for SetLevelArgs {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn start_time(&self) -> u64 {
+        self.start_time
+    }
+}
+
+impl Identified for SetCpuSetsArgs {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn start_time(&self) -> u64 {
+        self.start_time
+    }
+}
+
+impl Identified for SetSuspendedArgs {
+    fn pid(&self) -> u32 {
+        self.pid
+    }
+    fn start_time(&self) -> u64 {
+        self.start_time
+    }
+}
+
 fn undo(state: &ServiceState, id: Option<&str>) -> Result<UndoResult, (&'static str, String)> {
     let target = {
         let store = state
@@ -1796,6 +2740,118 @@ fn undo(state: &ServiceState, id: Option<&str>) -> Result<UndoResult, (&'static 
             }
             set_affinity(target.pid, target.start_time, before)
                 .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "efficiency" => {
+            let before = match target.before.as_deref() {
+                Some("on") => true,
+                Some("off") => false,
+                _ => {
+                    return Err((
+                        error_code::UNSUPPORTED,
+                        "账本缺少可还原的 Efficiency Mode".to_string(),
+                    ))
+                }
+            };
+            let current = read_efficiency(target.pid, target.start_time)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            let current_name = if current { "on" } else { "off" };
+            if Some(current_name) != target.after.as_deref() {
+                return Err(conflict(current_name));
+            }
+            set_efficiency(target.pid, target.start_time, before)
+                .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "io_priority" => {
+            let before = target.before.as_deref().ok_or_else(|| {
+                (
+                    error_code::UNSUPPORTED,
+                    "账本缺少可还原的 I/O 优先级".to_string(),
+                )
+            })?;
+            let current = read_io_priority(target.pid, target.start_time)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            if Some(current.as_str()) != target.after.as_deref() {
+                return Err(conflict(&current));
+            }
+            set_io_priority(target.pid, target.start_time, before)
+                .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "memory_priority" => {
+            let before = target.before.as_deref().ok_or_else(|| {
+                (
+                    error_code::UNSUPPORTED,
+                    "账本缺少可还原的内存优先级".to_string(),
+                )
+            })?;
+            let current = read_memory_priority(target.pid, target.start_time)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            if Some(current.as_str()) != target.after.as_deref() {
+                return Err(conflict(&current));
+            }
+            set_memory_priority(target.pid, target.start_time, before)
+                .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "cpu_sets" => {
+            let after = target.after.as_deref().unwrap_or("default");
+            let before = target
+                .before
+                .as_deref()
+                .map(parse_cpu_sets)
+                .ok_or_else(|| {
+                    (
+                        error_code::UNSUPPORTED,
+                        "账本缺少可还原的 CPU Sets".to_string(),
+                    )
+                })?;
+            let current = read_cpu_sets(target.pid, target.start_time)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            let current_text = cpu_sets_text(&current);
+            if current_text != after {
+                return Err(conflict(&current_text));
+            }
+            set_cpu_sets(target.pid, target.start_time, &before)
+                .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "gpu_priority" => {
+            let before = target.before.as_deref().ok_or_else(|| {
+                (
+                    error_code::UNSUPPORTED,
+                    "账本缺少可还原的 GPU 优先级".to_string(),
+                )
+            })?;
+            let current = read_gpu_priority(target.pid, target.start_time)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            if Some(current.as_str()) != target.after.as_deref() {
+                return Err(conflict(&current));
+            }
+            set_gpu_priority(target.pid, target.start_time, before)
+                .map_err(|err| (err.code(), err.to_string()))?;
+        }
+        "suspend" | "resume" => {
+            let key = (target.pid, target.start_time);
+            let currently_suspended = state
+                .suspended
+                .lock()
+                .map(|set| set.contains(&key))
+                .unwrap_or(false);
+            let current_name = if currently_suspended {
+                "suspended"
+            } else {
+                "running"
+            };
+            if Some(current_name) != target.after.as_deref() {
+                return Err(conflict(current_name));
+            }
+            let target_suspended = target.before.as_deref() == Some("suspended");
+            set_suspended(target.pid, target.start_time, target_suspended)
+                .map_err(|err| (err.code(), err.to_string()))?;
+            if let Ok(mut set) = state.suspended.lock() {
+                if target_suspended {
+                    set.insert(key);
+                } else {
+                    set.remove(&key);
+                }
+            }
         }
         other => return Err((error_code::UNSUPPORTED, format!("不支持撤销的动作 {other}"))),
     }

@@ -101,6 +101,10 @@ pub struct ProcInfo {
     pub start_time: u64,
     pub name: String,
     pub image: Option<String>,
+    #[serde(default)]
+    pub command_line: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
     pub session: u32,
     pub threads: u32,
     pub handles: u32,
@@ -113,8 +117,20 @@ pub struct ProcInfo {
     pub priority: Option<String>,
     pub priority_raw: Option<u32>,
     pub affinity_mask: Option<u64>,
+    #[serde(default)]
+    pub cpu_sets: Vec<u32>,
+    #[serde(default)]
+    pub gpu_priority: Option<String>,
+    #[serde(default)]
+    pub efficiency_mode: Option<bool>,
+    #[serde(default)]
+    pub io_priority: Option<String>,
+    #[serde(default)]
+    pub memory_priority: Option<String>,
     pub access: bool,
     pub is_critical: bool,
+    #[serde(default)]
+    pub suspended: bool,
     /// A ledger rule/action targets this process.
     pub managed: bool,
     /// The current value no longer matches the ledger's desired value.
@@ -182,6 +198,24 @@ pub struct SetAffinityArgs {
 pub struct ActionResult {
     pub pid: u32,
     pub applied: bool,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadInfo {
+    pub tid: u32,
+    pub priority: Option<String>,
+    pub boost: Option<bool>,
+    pub affinity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadActionResult {
+    pub tid: u32,
     pub before: Option<String>,
     pub after: Option<String>,
     pub message: String,
@@ -260,6 +294,26 @@ pub struct Rule {
     pub power_source: String,
     #[serde(default)]
     pub max_instances: Option<u32>,
+    #[serde(default)]
+    pub keep_running: bool,
+    #[serde(default)]
+    pub watchdog_cpu: Option<f32>,
+    #[serde(default = "default_watchdog_secs")]
+    pub watchdog_secs: u32,
+    #[serde(default = "default_watchdog_action")]
+    pub watchdog_action: String,
+    #[serde(default)]
+    pub cpu_limit: Option<u32>,
+    #[serde(default)]
+    pub efficiency_mode: Option<bool>,
+    #[serde(default)]
+    pub io_priority: Option<String>,
+    #[serde(default)]
+    pub memory_priority: Option<String>,
+    #[serde(default)]
+    pub cpu_sets: Option<Vec<u32>>,
+    #[serde(default)]
+    pub gpu_priority: Option<String>,
     pub created_at: u64,
     pub hit_count: u64,
     pub last_hit_ms: Option<u64>,
@@ -282,6 +336,34 @@ pub struct RuleDraft {
     pub power_source: String,
     #[serde(default)]
     pub max_instances: Option<u32>,
+    #[serde(default)]
+    pub keep_running: bool,
+    #[serde(default)]
+    pub watchdog_cpu: Option<f32>,
+    #[serde(default = "default_watchdog_secs")]
+    pub watchdog_secs: u32,
+    #[serde(default = "default_watchdog_action")]
+    pub watchdog_action: String,
+    #[serde(default)]
+    pub cpu_limit: Option<u32>,
+    #[serde(default)]
+    pub efficiency_mode: Option<bool>,
+    #[serde(default)]
+    pub io_priority: Option<String>,
+    #[serde(default)]
+    pub memory_priority: Option<String>,
+    #[serde(default)]
+    pub cpu_sets: Option<Vec<u32>>,
+    #[serde(default)]
+    pub gpu_priority: Option<String>,
+}
+
+fn default_watchdog_secs() -> u32 {
+    10
+}
+
+fn default_watchdog_action() -> String {
+    "none".to_string()
 }
 
 fn default_power_source() -> String {
@@ -375,6 +457,10 @@ pub struct ServiceConfig {
     pub gaming_mode: bool,
     #[serde(default)]
     pub gaming_patterns: Vec<String>,
+    #[serde(default)]
+    pub keep_awake: bool,
+    #[serde(default)]
+    pub timer_resolution: bool,
 }
 
 impl Default for ServiceConfig {
@@ -392,6 +478,8 @@ impl Default for ServiceConfig {
             default_affinity: None,
             gaming_mode: false,
             gaming_patterns: Vec::new(),
+            keep_awake: false,
+            timer_resolution: false,
         }
     }
 }

@@ -18,8 +18,8 @@ use windows::Win32::System::Diagnostics::Etw::{
     CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, StartTraceW,
     CONTROLTRACE_HANDLE, EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW,
     EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, PROCESSTRACE_HANDLE,
-    PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_RAW_TIMESTAMP, PROCESS_TRACE_MODE_REAL_TIME,
-    WNODE_FLAG_TRACED_GUID,
+    PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_RAW_TIMESTAMP,
+    PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
@@ -231,10 +231,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         }
     }
     if let Some(counter) = COUNTER.get() {
-        counter.record(
-            event.EventHeader.ProcessId,
-            event.EventHeader.TimeStamp,
-        );
+        counter.record(event.EventHeader.ProcessId, event.EventHeader.TimeStamp);
     }
 }
 
@@ -264,7 +261,12 @@ unsafe fn stop_with_handle(
     properties: *mut EVENT_TRACE_PROPERTIES,
 ) {
     (*properties).LoggerNameOffset = std::mem::size_of::<EVENT_TRACE_PROPERTIES>() as u32;
-    let _ = ControlTraceW(handle, PCWSTR(name.as_ptr()), properties, EVENT_TRACE_CONTROL_STOP);
+    let _ = ControlTraceW(
+        handle,
+        PCWSTR(name.as_ptr()),
+        properties,
+        EVENT_TRACE_CONTROL_STOP,
+    );
 }
 
 #[cfg(test)]

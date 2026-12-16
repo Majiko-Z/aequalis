@@ -16,6 +16,8 @@ import type {
   ServiceConfig,
   ServiceStatus,
   Snapshot,
+  ThreadActionResult,
+  ThreadInfo,
   Topology,
   UndoResult,
 } from "./types";
@@ -261,7 +263,7 @@ async function mockUndo(id?: string): Promise<UndoResult> {
 const mockRules: Rule[] = [];
 let mockRuleCounter = 0;
 
-function globMatch(pattern: string, value: string): boolean {
+export function globMatch(pattern: string, value: string): boolean {
   const p = [...pattern.toLowerCase()];
   const v = [...value.toLowerCase()];
   let pi = 0;
@@ -289,16 +291,42 @@ function globMatch(pattern: string, value: string): boolean {
 }
 
 function ruleKindEnabled(draft: RuleDraft): boolean {
-  return draft.priority !== null || draft.affinity !== null;
+  return (
+    draft.priority !== null ||
+    draft.affinity !== null ||
+    draft.keepRunning ||
+    draft.watchdogCpu !== null ||
+    draft.cpuLimit !== null ||
+    draft.maxInstances !== null ||
+    draft.efficiencyMode !== null ||
+    draft.ioPriority !== null ||
+    draft.memoryPriority !== null ||
+    draft.cpuSets !== null ||
+    draft.gpuPriority !== null
+  );
 }
 
 function ruleMatchesDraft(draft: RuleDraft, process: ProcInfo): boolean {
-  const value = draft.matchKind === "path" ? process.image ?? "" : process.name;
+  const value =
+    draft.matchKind === "path"
+      ? process.image ?? ""
+      : draft.matchKind === "command"
+        ? process.commandLine ?? ""
+        : draft.matchKind === "publisher"
+          ? process.publisher ?? ""
+          : process.name;
   return process.pid > 4 && !process.isCritical && globMatch(draft.matchPattern, value);
 }
 
 function ruleMatches(rule: Rule, process: ProcInfo): boolean {
-  const value = rule.matchKind === "path" ? process.image ?? "" : process.name;
+  const value =
+    rule.matchKind === "path"
+      ? process.image ?? ""
+      : rule.matchKind === "command"
+        ? process.commandLine ?? ""
+        : rule.matchKind === "publisher"
+          ? process.publisher ?? ""
+          : process.name;
   return process.pid > 4 && !process.isCritical && globMatch(rule.matchPattern, value);
 }
 
@@ -377,6 +405,16 @@ async function mockRuleUpsert(draft: RuleDraft): Promise<RuleUpsertResult> {
     foregroundOnly: draft.foregroundOnly,
     powerSource: draft.powerSource,
     maxInstances: draft.maxInstances,
+    keepRunning: draft.keepRunning,
+    watchdogCpu: draft.watchdogCpu,
+    watchdogSecs: draft.watchdogSecs,
+    watchdogAction: draft.watchdogAction,
+    cpuLimit: draft.cpuLimit,
+    efficiencyMode: draft.efficiencyMode,
+    ioPriority: draft.ioPriority,
+    memoryPriority: draft.memoryPriority,
+    cpuSets: draft.cpuSets,
+    gpuPriority: draft.gpuPriority,
     createdAt: existing?.createdAt ?? Date.now(),
     hitCount: existing?.hitCount ?? 0,
     lastHitMs: existing?.lastHitMs ?? null,
@@ -423,6 +461,8 @@ const mockConfig: ServiceConfig = {
   defaultAffinity: null,
   gamingMode: false,
   gamingPatterns: [],
+  keepAwake: false,
+  timerResolution: false,
 };
 const mockPowerPlans = [
   { guid: "high", name: "高性能", active: false },
@@ -472,7 +512,7 @@ export const api = {
       mode: "preview",
       pipe: "\\\\.\\pipe\\aequalis.svc.v1",
       protocol: 1,
-      version: "0.1.0",
+      version: "0.1.1",
       system: false,
       elevated: false,
     });
@@ -546,6 +586,17 @@ export const api = {
               affinity: rule.affinity ? Number.parseInt(rule.affinity, 16) : null,
               foregroundOnly: rule.foregroundOnly,
               powerSource: rule.powerSource,
+              maxInstances: rule.maxInstances ?? null,
+              keepRunning: rule.keepRunning ?? false,
+              watchdogCpu: rule.watchdogCpu ?? null,
+              watchdogSecs: rule.watchdogSecs ?? 10,
+              watchdogAction: rule.watchdogAction ?? "none",
+              cpuLimit: rule.cpuLimit ?? null,
+              efficiencyMode: rule.efficiencyMode ?? null,
+              ioPriority: rule.ioPriority ?? null,
+              memoryPriority: rule.memoryPriority ?? null,
+              cpuSets: rule.cpuSets ?? null,
+              gpuPriority: rule.gpuPriority ?? null,
             })),
           },
           null,
@@ -572,6 +623,16 @@ export const api = {
           foregroundOnly: rule.foregroundOnly ?? false,
           powerSource: rule.powerSource ?? "any",
           maxInstances: rule.maxInstances ?? null,
+          keepRunning: rule.keepRunning ?? false,
+          watchdogCpu: rule.watchdogCpu ?? null,
+          watchdogSecs: rule.watchdogSecs ?? 10,
+          watchdogAction: rule.watchdogAction ?? "none",
+          cpuLimit: rule.cpuLimit ?? null,
+          efficiencyMode: rule.efficiencyMode ?? null,
+          ioPriority: rule.ioPriority ?? null,
+          memoryPriority: rule.memoryPriority ?? null,
+          cpuSets: rule.cpuSets ?? null,
+          gpuPriority: rule.gpuPriority ?? null,
           createdAt: Date.now(),
           hitCount: 0,
           lastHitMs: null,
@@ -642,6 +703,199 @@ export const api = {
       startTime,
       percent,
     });
+  },
+
+  setEfficiency(
+    pid: number,
+    startTime: string,
+    enabled: boolean,
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: enabled ? "off" : "on",
+        after: enabled ? "on" : "off",
+        message: enabled ? "Efficiency Mode 已开启" : "Efficiency Mode 已关闭",
+      });
+    }
+    return call<ActionResult>("set_efficiency", { pid, startTime, enabled });
+  },
+
+  setIoPriority(
+    pid: number,
+    startTime: string,
+    level: string,
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: null,
+        after: level,
+        message: `I/O 优先级 → ${level}`,
+      });
+    }
+    return call<ActionResult>("set_io_priority", { pid, startTime, level });
+  },
+
+  setMemoryPriority(
+    pid: number,
+    startTime: string,
+    level: string,
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: null,
+        after: level,
+        message: `内存优先级 → ${level}`,
+      });
+    }
+    return call<ActionResult>("set_memory_priority", { pid, startTime, level });
+  },
+
+  setCpuSets(
+    pid: number,
+    startTime: string,
+    ids: number[],
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: null,
+        after: ids.join(","),
+        message: ids.length ? `CPU Sets → ${ids.join(",")}` : "已清除 CPU Sets",
+      });
+    }
+    return call<ActionResult>("set_cpu_sets", { pid, startTime, ids });
+  },
+
+  setKeepAwake(enabled: boolean): Promise<void> {
+    if (!isTauri) return Promise.resolve();
+    return call<void>("set_keep_awake", { enabled });
+  },
+
+  setSuspended(
+    pid: number,
+    startTime: string,
+    suspended: boolean,
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: suspended ? "running" : "suspended",
+        after: suspended ? "suspended" : "running",
+        message: suspended ? "进程已挂起" : "进程已恢复",
+      });
+    }
+    return call<ActionResult>("set_suspended", { pid, startTime, suspended });
+  },
+
+  gpuPreferenceGet(image: string): Promise<string> {
+    if (!isTauri) return Promise.resolve("system");
+    return call<string>("gpu_preference_get", { image });
+  },
+
+  gpuPreferenceSet(image: string, preference: string): Promise<string> {
+    if (!isTauri) return Promise.resolve(preference);
+    return call<string>("gpu_preference_set", { image, preference });
+  },
+
+  threadList(pid: number, startTime: string): Promise<ThreadInfo[]> {
+    if (!isTauri) return Promise.resolve([]);
+    return call<ThreadInfo[]>("thread_list", { pid, startTime });
+  },
+
+  threadSetPriority(
+    pid: number,
+    startTime: string,
+    tid: number,
+    priority: string,
+  ): Promise<ThreadActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        tid,
+        before: null,
+        after: priority,
+        message: `线程 ${tid} → ${priority}`,
+      });
+    }
+    return call<ThreadActionResult>("thread_set_priority", {
+      pid,
+      startTime,
+      tid,
+      priority,
+    });
+  },
+
+  threadSetBoost(
+    pid: number,
+    startTime: string,
+    tid: number,
+    enabled: boolean,
+  ): Promise<ThreadActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        tid,
+        before: null,
+        after: enabled ? "enabled" : "disabled",
+        message: enabled ? "优先级提升已开启" : "优先级提升已关闭",
+      });
+    }
+    return call<ThreadActionResult>("thread_set_boost", {
+      pid,
+      startTime,
+      tid,
+      enabled,
+    });
+  },
+
+  threadSetAffinity(
+    pid: number,
+    startTime: string,
+    tid: number,
+    mask: number,
+  ): Promise<ThreadActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        tid,
+        before: null,
+        after: `0x${mask.toString(16).toUpperCase()}`,
+        message: `线程 ${tid} 亲和性 → 0x${mask.toString(16).toUpperCase()}`,
+      });
+    }
+    return call<ThreadActionResult>("thread_set_affinity", {
+      pid,
+      startTime,
+      tid,
+      mask,
+    });
+  },
+
+  setGpuPriority(
+    pid: number,
+    startTime: string,
+    level: string,
+  ): Promise<ActionResult> {
+    if (!isTauri) {
+      return Promise.resolve({
+        pid,
+        applied: true,
+        before: null,
+        after: level,
+        message: `GPU 优先级 → ${level}`,
+      });
+    }
+    return call<ActionResult>("set_gpu_priority", { pid, startTime, level });
+  },
+
+  launchProcess(image: string): Promise<void> {
+    if (!isTauri) return Promise.resolve();
+    return call<void>("launch_process", { image });
   },
 
   overlayMetrics(): Promise<OverlayMetrics> {

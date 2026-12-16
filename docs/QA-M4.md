@@ -66,6 +66,7 @@ Aequalis : "C:\Users\yaohui\AppData\Local\Aequalis\app\aequalis.exe" --tray
 - 紧凑半透明胶囊：220 × 86 窗口、背景 `rgba(7,11,17,0.34)` + 轻微模糊，不再是整块黑底；置顶、跳过任务栏、鼠标穿透（`TRANSPARENT | LAYERED | TOPMOST | TOOLWINDOW`，样式 `0xC01B8` 实测）。
 - **第一方 FPS**：`DxgKrnl Present_Info` ETW（Win11 事件 184 / provider `802EC45A…`；Win10 事件 42 / `CA11C036…`），用 QPC 原始时间戳维护 1 秒滚动窗口，按前台 PID 计数；不做 DLL 注入、不读游戏内存。
 - 本机以普通用户启动服务，`StartTraceW` 返回 5（拒绝访问）：日志记录 `FPS: unavailable (… 需要管理员/SYSTEM)`，悬浮窗显示 `—`；**ETW 成功路径需要在管理员/SYSTEM 服务下验证**（见 [启用 FPS](enable-fps.md)）。
+- 后续（2026-12-16）：安装 SYSTEM 服务后，服务日志显示 `ETW: active (Microsoft-Windows-Kernel-Process)` 与 `FPS: active (DxgKrnl Present_Info over ETW)`。这一步同时暴露并修复了 SYSTEM 服务默认管道 DACL 不允许普通权限 UI 连接的问题（见 [QA-M2](QA-M2.md) 与 [VERIFICATION](VERIFICATION.md)）。数值 FPS 仍取自 RTSS 合成测试；前台 GPU 应用的实时 FPS 数值未单独测量。
 - 另保留 RTSS 共享内存作为可选回退（不是依赖）：用**合成 RTSS 映射**写入 120 帧/秒，`overlay.metrics` 返回 `fps=120`，截图中的 120 即来自该回退测试。
 
 ![悬浮窗：半透明胶囊、置顶、鼠标穿透（120 FPS 为合成回退数据）](../design/overlay.png)
@@ -117,5 +118,5 @@ Aequalis : "C:\Users\yaohui\AppData\Local\Aequalis\app\aequalis.exe" --tray
 | 智能内存整理 | ✅ 手动 + 可选自动 |
 | 开机自启、仅托盘 | ✅ HKCU Run + `--tray`，关闭收托盘 |
 | 整体 CPU/内存 | ✅ 总览、性能页、悬浮窗 |
-| 帧率悬浮窗、鼠标穿透 | ✅ 半透明胶囊 + 穿透 + 第一方 ETW 计数；ETW 成功路径待管理员服务验证 |
+| 帧率悬浮窗、鼠标穿透 | ✅ 半透明胶囊 + 穿透 + 第一方 ETW 计数；2026-12-16 SYSTEM 服务 ETW/FPS active 已验证；数值 FPS 未用真实 GPU 前台应用测量 |
 

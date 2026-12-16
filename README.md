@@ -10,7 +10,7 @@
 
 ## 现在是什么状态
 
-**M0 垂直切片 → M1 账本/撤销 → M2 存储/漂移/鉴权/服务入口 → M3 规则引擎 → M4 系统照顾与常驻 → M5 自动化增强（2026-11-28）**：真实进程表、规则条件/冲突/导入导出、账本与撤销、ProBalance v2、CPU 上限与实例上限、电源计划/叠加、托盘/自启动、整体占用与透明悬浮窗。
+**M0 垂直切片 → M1 账本/撤销 → M2 存储/漂移/鉴权/服务入口 → M3 规则引擎 → M4 系统照顾与常驻 → M5 自动化增强 → M6 规则/看门狗补齐 → M7 额外调度维度 → M8 CPU Sets/保持唤醒 → M9 进程/GPU/线程/定时器控制（2026-12-16）**：真实进程表、规则、账本与撤销、ProBalance v2、CPU 上限与实例上限、Watchdog、Efficiency Mode / I/O / 内存优先级、CPU Sets、GPU 优先级/适配器偏好、线程级控制、挂起/恢复、高精度定时器、电源计划/叠加、保持唤醒、托盘/自启动、整体占用与透明悬浮窗。
 
 ![衡境 Aequalis 实机截图](design/app-native.png)
 
@@ -18,9 +18,17 @@
 
 - 读取全量进程（`NtQuerySystemInformation`，单次系统调用，1 Hz）。
 - 进程表：搜索、筛选（全部/受管/高占用/拒绝访问/系统关键）、排序、检查器。
-- **规则**：进程名/路径匹配，前台/电源条件，优先级/亲和性，实例上限，冲突提示，JSON 导入导出，默认优先级/亲和性；启动时应用，可预览、启停、立即应用。
+- **规则**：进程名/路径/命令行/发布者匹配，前台/电源条件（条件失效自动恢复），优先级/亲和性，实例上限，CPU 上限，CPU 阈值 Watchdog，退出后重启，冲突提示（含静态模式重叠），JSON 导入导出，默认优先级/亲和性；启动时应用，可预览、启停、立即应用。
+- **Watchdog**：CPU 持续超阈值时降级/终止/记录；`keepRunning` 由托盘应用在匹配进程退出后重启（应用需在线）。
 - **ProBalance v2**：排除名单、服务与前台子树保护、最多压制数、最长保持时间；关闭时恢复已压制进程。
 - **CPU 上限**：Job 硬上限（10–100%），检查器内应用/移除。
+- **额外调度维度**：Efficiency Mode（EcoQoS）、I/O 优先级、内存优先级；检查器可改，规则可自动应用，写账本可撤销。
+- **CPU Sets**：检查器多选 CPU 瓦片应用/清除；规则支持全部/P 核/E 核预设；账本可撤销。
+- **保持唤醒**：服务与应用线程通过 `SetThreadExecutionState` 阻止系统睡眠（不阻止关屏）。
+- **进程/GPU/线程控制**：挂起/恢复；GPU 优先级（D3DKMT）与适配器偏好；线程级优先级/提升/亲和性；高精度定时器开关。
+- **安装器 / 签名脚本**：`scripts/build-installer.ps1` 构建 NSIS 安装器并携带服务；`scripts/sign-release.ps1` 可对 app/service/installer 签名（需要代码签名证书）；安装器在更新/安装前停止 `AequalisSvc`、完成后再恢复，避免服务 exe 被锁定。
+- **发布工程化**：NSIS 安装器已构建并做过静默安装/卸载实测；代码签名脚本用临时自签证书验证过链路，但本机没有发布证书；Tauri updater 插件/签名产物/设置页更新入口已接入，真实 GitHub 发布与安装待做。
+- **i18n**：中英切换；静态界面（导航/设置/悬浮窗/进程/检查器/规则/性能/事件/总览）已完成英文翻译，常见服务回执与通知在 UI 边界映射；极少数服务端错误消息仍为中文。
 - **电源叠加 / Gaming Mode**：最大性能叠加不改用户电源计划；前台游戏匹配时自动开启。
 - 改优先级（6 档，实时档禁用）与亲和性（处理器组 + 逻辑核掩码），通过命名管道交给服务执行。
 - **规则引擎**：按进程名/路径（`*` `?` 通配）匹配，自动设置优先级与亲和性；进程启动时应用，支持影响面预览、启停、立即应用、删除，以及从检查器一键「钉住为规则」。
@@ -52,6 +60,8 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [使用手册](docs/USER-MANUAL.md) | 带截图的安装、进程、规则、性能、事件、设置、历史和故障排查 |
+| [功能验证记录](docs/VERIFICATION.md) | 已验证/部分验证/未验证矩阵、实测记录与边界 |
 | [产品需求（PRD）](docs/00-product-brief.md) | 定位、用户、竞品、1.0 范围、成功指标、风险 |
 | [技术选型](docs/01-technology-selection.md) | Tauri 2 + React + Rust + 独立服务；Windows 能力矩阵 |
 | [系统架构](docs/02-architecture.md) | 进程模型、数据模型、IPC、ProBalance、安全、测试 |
@@ -64,9 +74,15 @@
 | [M3 QA](docs/QA-M3.md) | 规则对象、匹配、启动时应用、影响面预览、钉住规则 |
 | [M4 QA](docs/QA-M4.md) | 电源计划、ProBalance、内存整理、托盘/自启动、悬浮窗 |
 | [M5 QA](docs/QA-M5.md) | 规则条件/冲突/导入导出、ProBalance v2、CPU/实例上限、电源叠加 |
+| [M6 QA](docs/QA-M6.md) | 命令行/发布者匹配、Watchdog、条件回滚、静态冲突、CPU 上限规则 |
+| [M7 QA](docs/QA-M7.md) | Efficiency Mode、I/O 优先级、内存优先级、账本/撤销 |
+| [M8 QA](docs/QA-M8.md) | CPU Sets 软亲和、保持唤醒 |
+| [M9 QA](docs/QA-M9.md) | 挂起/恢复、GPU 优先级/适配器偏好、线程级控制、定时器精度 |
 | [差距清单](docs/06-gap-vs-processlasso.md) | 对照 Process Lasso 的支持/部分支持/未支持功能 |
 | [启用 FPS](docs/enable-fps.md) | 为什么需要管理员/SYSTEM、安装服务、验证与回退 |
 | [发布与启动](docs/QA-packaging.md) | GUI 子系统、无控制台、内嵌前端与发布脚本 |
+| [安装器](release/Aequalis_0.1.1_x64-setup.exe) | NSIS 安装包（app + service 同目录，含 updater 资源） |
+| [更新清单脚本](scripts/build-update-manifest.ps1) | 生成 latest.json（需先发布 GitHub release） |
 | [ADR-0001](docs/adr/0001-service-architecture.md) | 服务宿主 + 业务进程 |
 | [ADR-0002](docs/adr/0002-sampling-and-events.md) | 采样与事件策略 |
 | [ADR-0003](docs/adr/0003-affinity-vs-cpu-sets.md) | 亲和性 vs CPU Sets |
@@ -127,11 +143,25 @@ npm run tauri:dev
 .\scripts\uninstall-service.ps1
 ```
 
-安装包（后续里程碑再签名）：
+安装包（当前未签名；提供证书后可签名）：
 
 ```powershell
-npm run tauri:build
+# 只用已存在的发布证书
+$env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
+.\scripts\build-installer.ps1 -Sign
+
+# 或临时导入 PFX（签名后脚本会删除临时证书）
+.\scripts\sign-release.ps1 -PfxPath "C:\path\aequalis.pfx" -PfxPassword "<password>"
+
+# 时间戳服务器不可达时
+.\scripts\sign-release.ps1 -PfxPath "C:\path\aequalis.pfx" -PfxPassword "<password>" -NoTimestamp
 ```
+
+# 直接构建
+npm run tauri:build -- --bundles nsis
+```
+
+NSIS 安装器实测记录见 [QA-M9](docs/QA-M9.md)：静默安装到 `C:\Program Files\Aequalis`，应用与服务均为 GUI 子系统，卸载返回 0 并清理安装目录与卸载注册表项。
 
 > **路径含中文时**：bundled SQLite 的 MSVC 编译会报 `D8050`。把构建目录指到纯 ASCII 路径即可：
 > ```powershell

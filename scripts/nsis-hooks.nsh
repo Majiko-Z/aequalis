@@ -1,0 +1,61 @@
+; Aequalis NSIS installer hooks.
+;
+; The optional AequalisSvc Windows service runs aequalis-svc.exe from the
+; application directory. A running service locks that image, so stop it before
+; the installer replaces files and start it again after installation.
+;
+; The installer is normally elevated for per-machine installs. A per-user
+; install that has a system service installed will be asked to run elevated.
+; Silent updates abort instead of showing a blocking message box.
+
+Var /GLOBAL AequalisSvcResult
+Var /GLOBAL AequalisSvcOutput
+Var /GLOBAL AequalisSvcWasRunning
+Var /GLOBAL AequalisSvcWait
+
+!macro AequalisSvcAbort Message
+  DetailPrint "${Message}"
+  IfSilent +2
+    MessageBox MB_ICONSTOP|MB_OK "${Message}"
+  Abort
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  nsExec::ExecToStack 'sc.exe query AequalisSvc'
+  Pop $AequalisSvcResult
+  Pop $AequalisSvcOutput
+  ${If} $AequalisSvcResult == 0
+    nsExec::ExecToStack 'sc.exe stop AequalisSvc'
+    Pop $AequalisSvcResult
+    Pop $AequalisSvcOutput
+    ${If} $AequalisSvcResult == 0
+      StrCpy $AequalisSvcWasRunning 1
+      StrCpy $AequalisSvcWait 0
+      ${Do}
+        nsExec::ExecToStack 'cmd.exe /c "sc.exe query AequalisSvc | findstr /C:STOPPED"'
+        Pop $AequalisSvcResult
+        Pop $AequalisSvcOutput
+        ${If} $AequalisSvcResult == 0
+          ${ExitDo}
+        ${EndIf}
+        Sleep 500
+        IntOp $AequalisSvcWait $AequalisSvcWait + 1
+      ${LoopWhile} $AequalisSvcWait < 30
+      ${If} $AequalisSvcWait >= 30
+        !insertmacro AequalisSvcAbort "AequalisSvc did not stop within 15 seconds. Stop it manually and retry. / 无法停止 AequalisSvc，请手动停止服务后重试。"
+      ${EndIf}
+    ${ElseIf} $AequalisSvcResult == 1062
+      ; ERROR_SERVICE_NOT_ACTIVE: the service existed but was already stopped.
+      StrCpy $AequalisSvcWasRunning 0
+    ${Else}
+      !insertmacro AequalisSvcAbort "AequalisSvc is running but the installer could not stop it. Run the installer as administrator and retry. / 无法停止 AequalisSvc，请以管理员身份运行安装器后重试。"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ${If} $AequalisSvcWasRunning == 1
+    DetailPrint "Restarting AequalisSvc"
+    nsExec::ExecToLog 'sc.exe start AequalisSvc'
+  ${EndIf}
+!macroend

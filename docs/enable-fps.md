@@ -108,5 +108,6 @@ UAC 确认后，服务以**管理员身份的当前用户**运行：
 ## 当前验证状态
 
 - 普通用户路径：`StartTraceW=5`、日志正确、悬浮窗 `—`，已验证。
-- SYSTEM/管理员路径：代码已按 Windows 11 DxgKrnl `Present_Info` 实现，**本机没有管理员权限，成功路径尚未实机验证**；UAC 确认后应看到 `FPS: active`。
-- 悬浮窗截图里的 120 FPS 来自合成的回退映射，仅用于验证读取与排版。
+- SYSTEM/管理员路径：2026-12-16 已在 SYSTEM 服务下实测，服务日志显示 `ETW: active (Microsoft-Windows-Kernel-Process)` 与 `FPS: active (DxgKrnl Present_Info over ETW)`，普通权限 UI 连接成功（`svc_status` 为 service/system）。
+- 同次测试修复了 SYSTEM 服务默认管道 DACL 不允许普通权限 UI 连接的问题；服务现在允许交互用户连接，并校验客户端路径为服务同目录 `aequalis.exe`。因此请使用与 `AequalisSvc` 同目录安装的 UI；从另一份便携副本启动的 `aequalis.exe` 不会连接到这个服务。
+- 真实前台 GPU 应用的实时 FPS 数值未单独测量；悬浮窗截图里的 120 FPS 来自合成的 RTSS 回退映射，仅用于验证读取与排版。

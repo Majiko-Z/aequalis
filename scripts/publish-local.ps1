@@ -13,9 +13,16 @@ $release = Join-Path $root "release"
 $install = Join-Path $env:LOCALAPPDATA "Aequalis\app"
 New-Item -ItemType Directory -Force -Path $release, $install | Out-Null
 
-$app = Join-Path $root "target\release\aequalis.exe"
-if (-not (Test-Path -LiteralPath $app)) {
-    throw "missing $app (run: cargo build --release -p aequalis)"
+$appCandidates = @(
+    (Join-Path $root "target\release\aequalis.exe"),
+    "C:\aequalis-target\release\aequalis.exe"
+)
+$app = $appCandidates |
+    Where-Object { Test-Path -LiteralPath $_ } |
+    Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending |
+    Select-Object -First 1
+if (-not $app) {
+    throw "missing aequalis.exe (run: cargo build --release -p aequalis --features custom-protocol)"
 }
 
 # The service is built with CARGO_TARGET_DIR because bundled SQLite cannot
@@ -25,7 +32,10 @@ $serviceCandidates = @(
     (Join-Path $env:LOCALAPPDATA "aequalis-build\release\aequalis-svc.exe"),
     "C:\aequalis-target\release\aequalis-svc.exe"
 )
-$service = $serviceCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$service = $serviceCandidates |
+    Where-Object { Test-Path -LiteralPath $_ } |
+    Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending |
+    Select-Object -First 1
 if (-not $service) {
     throw "aequalis-svc.exe release build not found; set CARGO_TARGET_DIR and build -p aequalis-svc"
 }

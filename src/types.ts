@@ -13,6 +13,8 @@ export interface ProcInfo {
   startTime: string;
   name: string;
   image: string | null;
+  commandLine?: string | null;
+  publisher?: string | null;
   session: number;
   threads: number;
   handles: number;
@@ -25,8 +27,14 @@ export interface ProcInfo {
   priority: PriorityKey | null;
   priorityRaw: number | null;
   affinityMask: number | null;
+  cpuSets?: number[];
+  gpuPriority?: string | null;
+  efficiencyMode?: boolean | null;
+  ioPriority?: string | null;
+  memoryPriority?: string | null;
   access: boolean;
   isCritical: boolean;
+  suspended?: boolean;
   /** A ledger action targets this process. */
   managed: boolean;
   /** Current value no longer matches the ledger's desired value. */
@@ -81,6 +89,20 @@ export interface ActionResult {
   message: string;
 }
 
+export interface ThreadInfo {
+  tid: number;
+  priority: string | null;
+  boost: boolean | null;
+  affinity: string | null;
+}
+
+export interface ThreadActionResult {
+  tid: number;
+  before: string | null;
+  after: string | null;
+  message: string;
+}
+
 export type LedgerStatus = "applied" | "undone" | "conflict" | "failed";
 
 export interface LedgerEvent {
@@ -90,7 +112,15 @@ export interface LedgerEvent {
   pid: number;
   startTime: string;
   image: string;
-  action: "priority" | "affinity";
+  action:
+    | "priority"
+    | "affinity"
+    | "efficiency"
+    | "io_priority"
+    | "memory_priority"
+    | "cpu_sets"
+    | "suspend"
+    | "resume";
   before: string | null;
   after: string | null;
   source: string;
@@ -105,7 +135,7 @@ export interface UndoResult {
   event: LedgerEvent | null;
 }
 
-export type RuleKind = "name" | "path";
+export type RuleKind = "name" | "path" | "command" | "publisher";
 export type PowerSource = "any" | "ac" | "battery";
 
 export interface Rule {
@@ -119,6 +149,16 @@ export interface Rule {
   foregroundOnly: boolean;
   powerSource: PowerSource;
   maxInstances: number | null;
+  keepRunning: boolean;
+  watchdogCpu: number | null;
+  watchdogSecs: number;
+  watchdogAction: "none" | "lower" | "terminate" | "notify";
+  cpuLimit: number | null;
+  efficiencyMode: boolean | null;
+  ioPriority: string | null;
+  memoryPriority: string | null;
+  cpuSets: number[] | null;
+  gpuPriority: string | null;
   createdAt: number;
   hitCount: number;
   lastHitMs: number | null;
@@ -135,6 +175,16 @@ export interface RuleDraft {
   foregroundOnly: boolean;
   powerSource: PowerSource;
   maxInstances: number | null;
+  keepRunning: boolean;
+  watchdogCpu: number | null;
+  watchdogSecs: number;
+  watchdogAction: "none" | "lower" | "terminate" | "notify";
+  cpuLimit: number | null;
+  efficiencyMode: boolean | null;
+  ioPriority: string | null;
+  memoryPriority: string | null;
+  cpuSets: number[] | null;
+  gpuPriority: string | null;
 }
 
 export interface RuleMatch {
@@ -191,6 +241,8 @@ export interface ServiceConfig {
   defaultAffinity: string | null;
   gamingMode: boolean;
   gamingPatterns: string[];
+  keepAwake: boolean;
+  timerResolution: boolean;
 }
 
 export interface OverlayMetrics {

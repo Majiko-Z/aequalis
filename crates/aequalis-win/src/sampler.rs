@@ -10,9 +10,12 @@ use windows::Win32::System::Threading::{
     GetActiveProcessorCount, GetActiveProcessorGroupCount, GetPriorityClass,
     GetProcessAffinityMask, GetSystemTimes, OpenProcess, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_VM_READ,
+    PROCESS_SET_INFORMATION, PROCESS_VM_READ,
 };
 
+use crate::action::{
+    cpu_sets_of, efficiency_of, gpu_priority_of, io_priority_of, memory_priority_of,
+};
 use crate::critical_process_name;
 use crate::nt::query_processes;
 use crate::priority::Priority;
@@ -75,6 +78,11 @@ struct Meta {
     image: Option<String>,
     priority_raw: Option<u32>,
     affinity_mask: Option<u64>,
+    cpu_sets: Vec<u32>,
+    gpu_priority: Option<String>,
+    efficiency_mode: Option<bool>,
+    io_priority: Option<String>,
+    memory_priority: Option<String>,
     access: bool,
     checked: Instant,
 }
@@ -85,8 +93,15 @@ pub struct Sampler {
     prev: HashMap<u32, (u64, u64)>, // pid -> (cpu 100ns, create time)
     prev_sys: Option<(u64, u64, u64)>,
     meta: HashMap<u32, Meta>,
+    identity: HashMap<(u32, u64), ProcessIdentity>,
     invalidations: Arc<Mutex<HashSet<u32>>>,
     source: String,
+}
+
+#[derive(Clone, Default)]
+struct ProcessIdentity {
+    command_line: Option<String>,
+    publisher: Option<String>,
 }
 
 impl Sampler {
@@ -106,6 +121,7 @@ impl Sampler {
             prev: HashMap::new(),
             prev_sys: None,
             meta: HashMap::new(),
+            identity: HashMap::new(),
             invalidations: Arc::new(Mutex::new(HashSet::new())),
             source: source.to_string(),
         }
@@ -181,12 +197,22 @@ impl Sampler {
             let (image, priority_raw, affinity_mask) =
                 (meta.image.clone(), meta.priority_raw, meta.affinity_mask);
 
+            let identity = self
+                .identity
+                .entry((pid, entry.create_time))
+                .or_insert_with(|| ProcessIdentity {
+                    command_line: crate::command_line(pid),
+                    publisher: crate::publisher(pid),
+                })
+                .clone();
             processes.push(ProcInfo {
                 pid,
                 parent_pid: entry.parent_pid,
                 start_time: entry.create_time,
                 name,
                 image,
+                command_line: identity.command_line,
+                publisher: identity.publisher,
                 session: entry.session,
                 threads: entry.threads,
                 handles: entry.handles,
@@ -201,8 +227,14 @@ impl Sampler {
                     .map(|priority| priority.as_str().to_string()),
                 priority_raw,
                 affinity_mask,
+                cpu_sets: meta.cpu_sets,
+                gpu_priority: meta.gpu_priority,
+                efficiency_mode: meta.efficiency_mode,
+                io_priority: meta.io_priority,
+                memory_priority: meta.memory_priority,
                 access: meta.access,
                 is_critical,
+                suspended: false,
                 managed: false,
                 drifted: false,
             });
@@ -210,7 +242,12 @@ impl Sampler {
 
         self.prev = next_prev;
         let live: HashSet<u32> = self.prev.keys().copied().collect();
+        let live_pairs: HashSet<(u32, u64)> = processes
+            .iter()
+            .map(|process| (process.pid, process.start_time))
+            .collect();
         self.meta.retain(|pid, _| live.contains(pid));
+        self.identity.retain(|key, _| live_pairs.contains(key));
         processes.sort_by(|a, b| {
             b.cpu_percent
                 .partial_cmp(&a.cpu_percent)
@@ -281,6 +318,11 @@ fn probe_meta(pid: u32) -> Meta {
             image: image_path(handle.0),
             priority_raw: priority_of(handle.0),
             affinity_mask: affinity_of(handle.0),
+            cpu_sets: cpu_sets_of(handle.0),
+            gpu_priority: gpu_priority_of(handle.0),
+            efficiency_mode: efficiency_of(handle.0),
+            io_priority: io_priority_of(handle.0).map(io_name),
+            memory_priority: memory_priority_of(handle.0).map(memory_name),
             access: true,
             checked: Instant::now(),
         },
@@ -288,6 +330,11 @@ fn probe_meta(pid: u32) -> Meta {
             image: None,
             priority_raw: None,
             affinity_mask: None,
+            cpu_sets: Vec::new(),
+            gpu_priority: None,
+            efficiency_mode: None,
+            io_priority: None,
+            memory_priority: None,
             access: false,
             checked: Instant::now(),
         },
@@ -295,7 +342,10 @@ fn probe_meta(pid: u32) -> Meta {
 }
 
 fn open_for_query(pid: u32) -> Option<Owned> {
-    let full = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION;
+    let full = PROCESS_QUERY_INFORMATION
+        | PROCESS_SET_INFORMATION
+        | PROCESS_VM_READ
+        | PROCESS_QUERY_LIMITED_INFORMATION;
     unsafe { OpenProcess(full, false, pid) }
         .ok()
         .or_else(|| unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok())
@@ -305,6 +355,30 @@ fn open_for_query(pid: u32) -> Option<Owned> {
 fn priority_of(handle: HANDLE) -> Option<u32> {
     let raw = unsafe { GetPriorityClass(handle) };
     (raw != 0).then_some(raw)
+}
+
+fn io_name(value: i32) -> String {
+    match value {
+        0 => "veryLow",
+        1 => "low",
+        2 => "normal",
+        3 => "high",
+        4 => "critical",
+        _ => "unknown",
+    }
+    .to_string()
+}
+
+fn memory_name(value: u32) -> String {
+    match value {
+        1 => "veryLow",
+        2 => "low",
+        3 => "medium",
+        4 => "belowNormal",
+        5 => "normal",
+        _ => "unknown",
+    }
+    .to_string()
 }
 
 fn affinity_of(handle: HANDLE) -> Option<u64> {

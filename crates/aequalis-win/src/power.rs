@@ -66,6 +66,20 @@ pub fn on_ac_power() -> bool {
     }
 }
 
+pub fn set_keep_awake(active: bool) {
+    use windows::Win32::System::Power::{
+        SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+    };
+    let flags = if active {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    unsafe {
+        let _ = SetThreadExecutionState(flags);
+    }
+}
+
 fn guid_to_string(guid: &GUID) -> String {
     let d4 = guid.data4;
     format!(

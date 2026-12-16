@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "./bridge";
+import { t, useLanguage } from "./i18n";
 import type { OverlayMetrics } from "./types";
 import "./overlay.css";
 
 export default function Overlay() {
   const [metrics, setMetrics] = useState<OverlayMetrics | null>(null);
+  const language = useLanguage();
 
   useEffect(() => {
     let alive = true;
@@ -25,7 +27,7 @@ export default function Overlay() {
   }, []);
 
   return (
-    <div className="overlay-root">
+    <div className="overlay-root" data-lang={language}>
       <div className="ov-fps">
         <b>{metrics?.fps ? metrics.fps.toFixed(0) : "—"}</b>
         <span>FPS</span>
@@ -44,7 +46,7 @@ export default function Overlay() {
           <b>{metrics?.gpu ? `${metrics.gpu.toFixed(0)}%` : "—"}</b>
         </div>
       </div>
-      <div className="ov-name">{metrics?.foreground ?? "等待前台窗口"}</div>
+      <div className="ov-name">{metrics?.foreground ?? t("等待前台窗口")}</div>
     </div>
   );
 }

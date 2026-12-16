@@ -82,3 +82,11 @@
 .settings-page .muted-panel {
   background: var(--surface);
 }
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
