@@ -27,7 +27,7 @@
 - **保持唤醒**：服务与应用线程通过 `SetThreadExecutionState` 阻止系统睡眠（不阻止关屏）。
 - **进程/GPU/线程控制**：挂起/恢复；GPU 优先级（D3DKMT）与适配器偏好；线程级优先级/提升/亲和性；高精度定时器开关。
 - **安装器 / 签名脚本**：`scripts/build-installer.ps1` 构建 NSIS 安装器并携带服务；`scripts/sign-release.ps1` 可对 app/service/installer 签名（需要代码签名证书）；安装器在更新/安装前停止 `AequalisSvc`、完成后再恢复，避免服务 exe 被锁定。
-- **发布工程化**：NSIS 安装器已构建并做过静默安装/卸载实测；代码签名脚本用临时自签证书验证过链路，但本机没有发布证书；Tauri updater 插件/签名产物/设置页更新入口已接入，真实 GitHub 发布与安装待做。
+- **发布工程化**：NSIS 安装器已构建并做过静默安装/卸载实测；代码签名脚本用临时自签证书验证过链路，但本机没有发布证书；Tauri updater 已发布 GitHub `v0.1.1`，并实测 0.1.0 → 0.1.1 的发现、下载、安装、服务重启和自动重启；发布包仍未 Authenticode 签名。
 - **i18n**：中英切换；静态界面（导航/设置/悬浮窗/进程/检查器/规则/性能/事件/总览）已完成英文翻译，常见服务回执与通知在 UI 边界映射；极少数服务端错误消息仍为中文。
 - **电源叠加 / Gaming Mode**：最大性能叠加不改用户电源计划；前台游戏匹配时自动开启。
 - 改优先级（6 档，实时档禁用）与亲和性（处理器组 + 逻辑核掩码），通过命名管道交给服务执行。
@@ -82,7 +82,8 @@
 | [启用 FPS](docs/enable-fps.md) | 为什么需要管理员/SYSTEM、安装服务、验证与回退 |
 | [发布与启动](docs/QA-packaging.md) | GUI 子系统、无控制台、内嵌前端与发布脚本 |
 | [安装器](release/Aequalis_0.1.1_x64-setup.exe) | NSIS 安装包（app + service 同目录，含 updater 资源） |
-| [更新清单脚本](scripts/build-update-manifest.ps1) | 生成 latest.json（需先发布 GitHub release） |
+| [GitHub release v0.1.1](https://github.com/Majiko-Z/aequalis/releases/tag/v0.1.1) | 已发布安装器、updater 签名和 latest.json；0.1.0 → 0.1.1 自动更新已实测 |
+| [更新清单脚本](scripts/build-update-manifest.ps1) | 生成无 BOM 的 latest.json（用于 GitHub release） |
 | [ADR-0001](docs/adr/0001-service-architecture.md) | 服务宿主 + 业务进程 |
 | [ADR-0002](docs/adr/0002-sampling-and-events.md) | 采样与事件策略 |
 | [ADR-0003](docs/adr/0003-affinity-vs-cpu-sets.md) | 亲和性 vs CPU Sets |

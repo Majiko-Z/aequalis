@@ -36,6 +36,9 @@ $manifest = [ordered]@{
 New-Item -ItemType Directory -Force -Path (Join-Path $root "release") | Out-Null
 $output = Join-Path $root "release\latest.json"
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $output -Encoding UTF8
+# PowerShell 5.1 emits a UTF-8 BOM; Tauri's updater expects plain JSON.
+$json = Get-Content -LiteralPath $output -Raw -Encoding UTF8
+[System.IO.File]::WriteAllText($output, $json, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "manifest: $output"
 Write-Host "url: $url"
 Write-Host "Upload $($installer.Name), $($installer.Name).sig and latest.json to the GitHub release."

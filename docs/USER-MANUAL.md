@@ -411,15 +411,16 @@ English 模式截图：
 
 ![English 设置页](../design/app-settings-en.png)
 
-### 8.1 更新限制（当前构建）
+### 8.1 更新现状（v0.1.1）
 
 - 更新源配置为 `https://github.com/Majiko-Z/aequalis/releases/latest/download/latest.json`。
-- 当前没有已发布的 GitHub release/latest.json，因此在设置页点击“检查更新”会得到：
+- 当前 GitHub 最新 release 为 `v0.1.1`，资产包含 `Aequalis_0.1.1_x64-setup.exe`、`.sig` 和 `latest.json`。
+- 2026-12-16 已做端到端验证：安装 0.1.0 + `AequalisSvc`，在设置页检查到 0.1.1，点击安装后完成下载、安装、服务重启和 app 自动重启；结果 app 0.1.1、服务 0.1.1，更新后再次检查显示“当前已是最新版本”。
+- 当前 0.1.1 的 updater 使用 `quiet` 安装模式；NSIS 安装器不再显示语言选择对话框。之前的“Installer Language”阻塞已修复。
+- 如果刚替换 release 资产后检查更新失败，先等待几分钟（GitHub CDN 可能缓存旧重定向）再重试；`latest.json` 必须是**无 BOM 的 UTF-8 JSON**。
+- 发布包仍未 Authenticode 签名，Windows 可能提示未知发布者。
 
-  `Could not fetch a valid release JSON from the remote`
-
-- 已实现插件、权限、更新包签名产物和设置页入口；**没有完成真实 release 的上传、下载、安装端到端验证**。
-- 可以以后用 `scripts/build-update-manifest.ps1` 生成 `latest.json`，上传安装器和 `.sig` 后再发版。
+![v0.1.1 系统服务模式下的更新检查](../design/update-011.png)
 
 ### 8.2 托盘菜单语言
 
@@ -437,7 +438,9 @@ English 模式截图：
 - FPS 使用服务的内核 ETW Present 事件统计，需要服务以管理员/SYSTEM 运行；普通用户运行服务时显示 `—`。可安装系统服务，或按 [启用 FPS](enable-fps.md) 用管理员终端运行服务。
 - 独占全屏游戏可能盖住悬浮窗；无边框窗口正常。
 - 本机系统服务实测显示 `ETW: active` 与 `FPS: active`；普通权限 UI 可连接 SYSTEM 服务。服务只接受与服务同目录的 `aequalis.exe`，不要把 UI 复制到其他目录后去连接已安装的系统服务。
-- 示例图中的 120 FPS 是 RTSS 合成回退测试数据；真实前台 GPU 应用的实时 FPS 数值没有单独测量。
+- 本机 0.1.1 + SYSTEM 服务实测：将 **Windows Terminal**（GPU 渲染的前台应用）置于前台时，`overlay_metrics.fps` 返回约 1.9–5.5；当前 0.1.1 服务 ETW/FPS 均为 active。
+- Chrome 置于前台时 `fps` 为 null：Chrome 的 Present 事件来自其 GPU 子进程，而当前 FPS 计数器只绑定前台 PID；这是现版本对多进程 GPU 应用的限制。Windows Terminal、游戏等由前台进程自身呈现的应用可正常计数。
+- 示例图中的 120 FPS 是 RTSS 合成回退测试数据，不是实时游戏帧率。
 
 ---
 
@@ -538,9 +541,9 @@ $env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
 
 ## 14. 已知限制
 
-- **自动更新**：只有基础设施和签名产物；没有真实 GitHub release、下载/安装端到端验证。
+- **自动更新**：0.1.0 → 0.1.1 已通过 GitHub v0.1.1 端到端验证；发布包还未用真实 Authenticode 证书签名。
 - **代码签名**：没有发布证书；安装包当前未签名。自签测试仅验证脚本。
-- **FPS/ETW**：SYSTEM 服务下 `ETW/FPS active` 已验证；普通用户服务下不可用。真实前台 GPU 应用的实时 FPS 数值未单独测量。
+- **FPS/ETW**：SYSTEM 服务下 `ETW/FPS active` 已验证；普通用户服务下不可用。Windows Terminal 前台实测约 1.9–5.5；Chrome 等多进程 GPU 应用因 Present 来自 GPU 子进程，当前显示 null。
 - **游戏模式**：配置/代码路径，未用真实游戏前台切换验收。
 - **规则 CPU 上限**：已有进程需要重启或手动应用；不是创建后立即作用于所有已有进程。
 - **GPU 优先级**：只对 GPU 上下文进程；实时档禁用。

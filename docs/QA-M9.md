@@ -93,13 +93,13 @@ timer resolution: on  (requested=5000, actual=5000, current=5000)
 - [x] 代码签名脚本（需证书；本会话未签名）
 - [x] Tauri updater 插件/权限/配置/设置页检查入口
 - [x] 更新包签名（本地测试密钥）与 `latest.json` 生成脚本
-- [ ] GitHub 发布与真实更新安装（需要创建 release 并上传资产）
+- [x] GitHub 发布与真实更新安装（v0.1.1，0.1.0 → 0.1.1 实测）
 - [x] 中英静态界面与常见服务消息（少量服务端错误仍中文）
 
 ## 7. 安装器与签名
 
 - `scripts/build-installer.ps1`：构建服务、调用 Tauri NSIS、把 `aequalis-svc.exe` 放到安装目录 exe 同目录；
-- 安装包：`release/Aequalis_0.1.0_x64-setup.exe`（约 4.28 MiB，含 updater 资源与签名产物）；
+- 安装包：`release/Aequalis_0.1.1_x64-setup.exe`（约 4.28 MiB，含 updater 资源与签名产物）；
 - `scripts/sign-release.ps1`：通过 `AEQUALIS_CERT_THUMBPRINT` 指定证书，调用 signtool 签 app/service/installer；
 - 本机没有可用代码签名证书，因此未生成带 Authenticode 签名的安装包；安装器内置服务但“安装为系统服务”仍需在设置页点一次并确认 UAC。
 - `scripts/nsis-hooks.nsh` + `tauri.conf.json` 的 `bundle.windows.nsis.installerHooks`：
@@ -127,7 +127,7 @@ timer resolution: on  (requested=5000, actual=5000, current=5000)
 - 时间戳服务器不总是可达；脚本增加 `-NoTimestamp`，测试期间遇到时间戳失败后使用该开关完成签名的自签验证；
 - 测试证书已从 `Cert:\CurrentUser\My` 删除，测试副本与 PFX 也已清理；发布包仍未做 Authenticode 签名。
 
-## 8. 自动更新（基础设施）
+## 8. 自动更新（已发布端到端验证）
 
 - Tauri 2 updater + process 插件，capability 允许 check/download/install/restart；
 - 设置页“软件更新”显示当前版本、检查更新、下载/安装并重启；
@@ -138,11 +138,13 @@ timer resolution: on  (requested=5000, actual=5000, current=5000)
 - `scripts/build-update-manifest.ps1` 生成 `latest.json`（version/notes/pub_date/platforms signature/url）。
 
 验证：
-- 已构建 4.27 MiB 安装器并产出签名文件 `.sig`；
-- 设置页点击“检查更新”能进入 updater 插件调用；由于 GitHub 尚无 release/latest.json，返回
-  `Could not fetch a valid release JSON from the remote`，说明权限/网络路径已通；
-- 尚未创建 v0.1.1 发布、上传资产并验证真实下载/安装；
+- GitHub release `v0.1.1` 已发布，资产包含安装器、`.sig`、`latest.json`；`releases/latest/download/latest.json` 可访问。
+- 真实端到端：安装 0.1.0 + SYSTEM 服务 → 设置页发现 0.1.1 → 下载 → 安装 → 自动重启；结果 app 0.1.1、服务 0.1.1，服务 PID 23028 → 21512，`svc_status` 为 connected/system。
+- 期间修复两个 updater 阻塞：
+  - `latest.json` 的 UTF-8 BOM 导致 `error decoding response body`；改为无 BOM UTF-8。
+  - NSIS `displayLanguageSelector=true` + updater 默认 passive 导致更新停在“Installer Language”；0.1.1 安装器改为不显示语言选择，updater 使用 `windows.installMode = quiet`。
 - 安装器已加停止/重启 `AequalisSvc` 的 NSIS hook，并完成“服务正在运行”的更新实测（见第 7 节）。
+- 仍缺真实 Authenticode 代码签名证书；发布包当前 `NotSigned`。
 
 ## 9. i18n（框架 + 主壳）
 

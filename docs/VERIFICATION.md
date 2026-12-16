@@ -2,11 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 构建 | 0.1.0 |
+| 构建 | 0.1.1 |
 | 日期 | 2026-12-16 |
 | 环境 | Windows build 10.0.26300 x64；16 逻辑核（4 P + 12 E）；WebView2 158；平衡电源计划 |
-| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器和服务更新 hook 已做针对性实测；Watchdog 三种动作和保持唤醒已完成管理员/系统级验证；SYSTEM 服务 ETW/FPS 已 active 且普通权限 UI 可连接；真实发布证书、真实 GitHub release 更新、实时 FPS 数值仍未完成 |
+| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；唯一主要发布缺口是真实代码签名证书 |
 
+> 0.1.1 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值。
 > 本文件记录“验证过什么”和“哪里仍有边界”。原始里程碑测试见 [QA-M0](QA-M0.md) 至 [QA-M9](QA-M9.md)；使用说明见 [USER-MANUAL](USER-MANUAL.md)。
 
 ## 1. 验证方法
@@ -77,7 +78,7 @@
 | 保持唤醒 | ✅ | 2026-12-16：管理员 `powercfg /requests` 实测，开启后 SYSTEM 下出现 `aequalis-svc.exe` 与 `aequalis.exe`，关闭后恢复“无”；配置最终 `false` |
 | 高精度定时器（性能页） | ✅ | QA-M9：服务请求 5000；按进程语义，不是全局保证 |
 | 悬浮窗点击穿透/布局 | ✅ | QA-M4：透明、置顶、鼠标穿透、固定左上；独占全屏可能挡住 |
-| FPS/ETW 成功路径 | ✅ / 🟡 | 2026-12-16：SYSTEM 服务日志 `ETW: active`、`FPS: active`，普通权限 UI 连接成功；真实前台 GPU 应用的实时 FPS 数值未单独测量 |
+| FPS/ETW 成功路径 | ✅ | 2026-12-16：SYSTEM 服务日志 `ETW: active`、`FPS: active`；前台 Windows Terminal 时 `overlay_metrics.fps` 实测约 1.9–5.5（0.1.1 服务）；Chrome 前台为 null，因为 Chrome 的 Present 事件来自 GPU 子进程，当前计数器只绑定前台 PID（多进程 GPU 应用的已知限制） |
 
 ### 2.5 账户、事件与 i18n
 
@@ -98,17 +99,18 @@
 
 | 功能 | 状态 | 验证与边界 |
 | --- | --- | --- |
-| NSIS 安装器构建 | ✅ | 当前 `release/Aequalis_0.1.0_x64-setup.exe`；服务与 app 同目录 |
+| NSIS 安装器构建 | ✅ | 当前 `release/Aequalis_0.1.1_x64-setup.exe`；服务与 app 同目录 |
 | 静默安装/卸载 | ✅ | 2026-12-16：`/S` 安装到 `C:\Program Files\Aequalis`；`uninstall.exe /S` 返回 0，目录和 HKLM 卸载键删除 |
 | GUI 子系统/无控制台 | ✅ | 应用、服务、卸载器 PE subsystem=2（GUI）；安装前 `windows_subsystem` 修复见 QA-packaging |
-| 服务运行中的更新 hook | ✅ | 2026-12-16：`AequalisSvc` 指向 Program Files 服务，`/S /UPDATE` 前后服务 PID 9584 → 5988，退出码 0 |
+| 服务运行中的更新 hook | ✅ | 2026-12-16：同版本 `/S /UPDATE` 服务 PID 9584 → 5988；真实 0.1.0 → 0.1.1 自动更新时服务 PID 23028 → 21512，退出码 0 |
 | SYSTEM 服务/非管理员 UI 连接 | ✅ | 2026-12-16：修复默认管道 DACL（普通 UI 原先无法连接）；允许交互用户并校验同目录 `aequalis.exe`；`svc_status` = `connected=true, system=true`，服务日志 `client accepted` |
 | 卸载时删除 Windows 服务 | ❌ | 当前卸载路径不自动删除服务；应先运行 `uninstall-service.ps1` |
 | 安装器自定义 `/D` 目录 | ❌ | 本次 `/D=...` 未覆盖 Tauri per-machine 默认路径，实际落到 Program Files |
 | 代码签名（真实证书） | ❌ | 本机无发布证书，安装包 `NotSigned` |
 | 签名脚本链路 | ✅ | 自签 thumbprint 和 PFX 两条路径成功；测试后证书/副本清理；时间戳服务器不稳定，支持 `-NoTimestamp` |
 | 自动更新基础设施 | ✅ | Tauri updater/process 插件、capability、设置页、签名产物 `.sig`、manifest 脚本 |
-| 真实自动更新 | ❌ | 没有 GitHub release/latest.json；检查更新实测返回 `Could not fetch a valid release JSON from the remote`；未下载/安装验证 |
+| GitHub release/资产 | ✅ | `v0.1.1` 已发布；资产为 `Aequalis_0.1.1_x64-setup.exe`、`.sig`、`latest.json`；`latest` 指向 v0.1.1 |
+| 真实自动更新 | ✅ | 2026-12-16：安装 0.1.0 + SYSTEM 服务，设置页发现 0.1.1、下载、安装、自动重启；结果为 app 0.1.0 → 0.1.1、服务 0.1.0 → 0.1.1、服务 PID 23028 → 21512、`svc_status` connected/system；更新后设置页显示“当前已是最新版本” |
 
 ## 3. 关键实测记录
 
@@ -136,9 +138,24 @@
 - 修复：为管道设置 `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)`，并增加客户端路径校验（必须是服务同目录的 `aequalis.exe`）；交互用户可连接，其他路径副本不能冒充。
 - 修复后普通权限 UI 连接成功：`svc_status = connected=true, system=true`；服务日志 `client accepted: pid=... image=...\aequalis.exe`；服务日志 `ETW: active (Microsoft-Windows-Kernel-Process)`、`FPS: active (DxgKrnl Present_Info over ETW)`。
 - 测试后已删除服务、清理 `systemprofile` 服务数据，并恢复用户目录本地服务；当前系统服务未安装。
-- 未测：真实前台 GPU 应用的实时 FPS 数值（当前 `overlay_metrics.fps` 为 `null` 是因为前台是 `aequalis.exe`，无 Present 事件）。
+- 实时 FPS：SYSTEM 服务 + 前台 Windows Terminal 实测 `overlay_metrics.fps` 约 1.9–5.5；Chrome 前台为 null（GPU 子进程呈现，当前只绑定前台 PID）。
 
-### 3.4 既有里程碑证据
+### 3.4 2026-12-16 第四批：GitHub v0.1.1、自动更新与实时 FPS
+
+- 版本从 0.1.0 升到 0.1.1；构建了带 Tauri updater 签名的 `Aequalis_0.1.1_x64-setup.exe`（4.28 MiB）。
+- 创建 GitHub release `v0.1.1`，上传安装器、`.sig`、`latest.json`，并推送源码提交；`releases/latest/download/latest.json` 可访问。
+- 首次自动更新失败原因是 `latest.json` 带 UTF-8 BOM，Tauri updater 返回 `error decoding response body`；已改为无 BOM。
+- 第二次更新卡在 NSIS “Installer Language” 对话框：`displayLanguageSelector=true` + updater 默认 passive 模式；已改为 `displayLanguageSelector=false` 并把 0.1.1 updater 的 `windows.installMode` 设为 `quiet`，重传资产。
+- 最终端到端验证：从安装的 0.1.0 + SYSTEM 服务出发，设置页“检查更新”发现 0.1.1，点击“安装 0.1.1 并重启”后完成下载、安装和自动重启；结果：
+  - app `plugin:app|version` = `0.1.1`；
+  - 服务版本 0.1.1，PID 23028 → 21512，状态 Running；
+  - 更新后 `svc_status` 为 connected/service/system；
+  - 0.1.1 设置页再次检查显示“当前已是最新版本”。
+- 实时 FPS：在 0.1.1 + SYSTEM 服务下，将 Windows Terminal 置于前台，`overlay_metrics.fps` 实测 1.9–5.5；Chrome 前台仍为 null（其 Present 事件来自 GPU 子进程，当前 FPS 计数器只绑定前台 PID）。
+- 更新后设置页截图：[update-011.png](../design/update-011.png)（显示 app/service v0.1.1、SYSTEM 服务和“当前已是最新版本”）。
+- 测试结束后清理了系统服务/Program Files 安装，并把本地 app/service 更新到 0.1.1；当前无系统服务，本地 `keepAwake=false`、`timerResolution=false`、规则仍为两条。
+
+### 3.5 既有里程碑证据
 
 - [QA-M0](QA-M0.md)：采样、进程表、优先级、搜索/筛选/排序。
 - [QA-M3](QA-M3.md)：规则、亲和性规则应用。
@@ -151,11 +168,10 @@
 
 ## 4. 未完成的验收/已知边界
 
-1. **真实代码签名**：需要发布证书；当前安装包 `NotSigned`。
-2. **真实自动更新**：需要创建 GitHub release、上传 `latest.json`、安装器和 `.sig` 后验证下载、安装、重启。
-3. **实时 FPS 数值**：SYSTEM 服务 ETW/FPS 已 active；真实前台 GPU 应用的 FPS 数值未单独测量。
-4. **Gaming Mode 真游戏前台**。
-5. **卸载时系统服务清理**：当前应手动先卸载服务。
-6. **方向键进程选择**：UI 提示存在但未实现键盘绑定。
-7. **托盘菜单 i18n** 和少量服务端错误消息仍中文。
-8. **更新/曲线/图标/CSV/诊断包**：仍属后续里程碑；当前没有历史曲线。
+1. **真实代码签名**：需要发布证书；当前安装包 `NotSigned`（WinVerifyTrust/SmartScreen 仍会提示未知发布者）。
+2. **Chrome 等多进程 GPU 应用 FPS**：当前 FPS 只绑定前台 PID；Chrome 的 Present 事件来自 GPU 子进程，`overlay_metrics.fps` 为 null。Windows Terminal 等前台自呈现的 GPU 应用已实测有数值。
+3. **Gaming Mode 真游戏前台**。
+4. **卸载时系统服务清理**：当前应手动先卸载服务。
+5. **方向键进程选择**：UI 提示存在但未实现键盘绑定。
+6. **托盘菜单 i18n** 和少量服务端错误消息仍中文。
+7. **更新/曲线/图标/CSV/诊断包**：仍属后续里程碑；当前没有历史曲线。

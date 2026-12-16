@@ -42,7 +42,7 @@
       "nsis": {
         "installMode": "both",
         "languages": ["SimpChinese", "English"],
-        "displayLanguageSelector": true,
+        "displayLanguageSelector": false,
         "installerHooks": "../scripts/nsis-hooks.nsh"
       }
     },
@@ -58,7 +58,10 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIwMjQ3MDI2M0RBODVFQjIKUldTeVhxZzlKbkFrSUNwODR4MUMvTS95T0txMkkxSXpSWkdNTDQ4Z0MybU4vZWxrU2F0T2JPRHUK",
       "endpoints": [
         "https://github.com/Majiko-Z/aequalis/releases/latest/download/latest.json"
-      ]
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
     }
   }
 }
