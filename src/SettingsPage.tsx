@@ -28,7 +28,7 @@ export default function SettingsPage({
   const system = serviceStatus?.system ?? false;
   const elevated = serviceStatus?.elevated ?? false;
   const language = useLanguage();
-  const [version, setVersion] = useState("0.1.1");
+  const [version, setVersion] = useState("0.1.2");
   const [update, setUpdate] = useState<Update | null>(null);
   const [updateState, setUpdateState] = useState(() => t("尚未检查"));
   const [checking, setChecking] = useState(false);

@@ -1350,7 +1350,7 @@ function Sidebar({
           <div className="svc-top">
             <i className={`dot ${status?.connected ? "" : "amber"}`} />
             {mode}
-            <span className="mono svc-version">v{status?.version ?? "0.1.1"}</span>
+            <span className="mono svc-version">v{status?.version ?? "0.1.2"}</span>
           </div>
           <div className="svc-meta">
             <span>{t("采样 1 Hz")}</span>
@@ -2731,7 +2731,7 @@ function StatusBar({
       <span className="item">
         <i className={`dot ${status?.connected ? "" : "amber"}`} />
         {status?.connected ? t("服务运行中") : isPreview ? t("浏览器预览") : t("本地采样")}
-        <b>v{status?.version ?? "0.1.1"}</b>
+        <b>v{status?.version ?? "0.1.2"}</b>
       </span>
       <span className="sep" />
       <span className="item">

@@ -512,7 +512,7 @@ export const api = {
       mode: "preview",
       pipe: "\\\\.\\pipe\\aequalis.svc.v1",
       protocol: 1,
-      version: "0.1.1",
+      version: "0.1.2",
       system: false,
       elevated: false,
     });
