@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Default desktop capability for Aequalis",
   "windows": ["main", "overlay"],
-  "permissions": ["core:default", "updater:default", "process:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-position",
+    "updater:default",
+    "process:default"
+  ]
 }

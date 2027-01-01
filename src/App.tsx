@@ -307,6 +307,10 @@ export default function App() {
   const [power, setPower] = useState<PowerStatus | null>(null);
   const [autostart, setAutostart] = useState(false);
   const [overlay, setOverlay] = useState(false);
+  const [overlayInteractive, setOverlayInteractive] = useState<boolean>(() => {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem("aequalis.overlayInteractive") === "1";
+  });
   const [gpuPreference, setGpuPreference] = useState("system");
   const searchRef = useRef<HTMLInputElement>(null);
   const keepAliveRef = useRef<
@@ -628,7 +632,7 @@ export default function App() {
     if (typeof localStorage === "undefined") return;
     if (localStorage.getItem("aequalis.overlay") === "1") {
       void api
-        .overlayToggle(true)
+        .overlayToggle(true, overlayInteractive)
         .then(setOverlay)
         .catch(() => undefined);
     }
@@ -840,17 +844,43 @@ export default function App() {
   const handleOverlay = useCallback(
     async (visible: boolean) => {
       try {
-        const shown = await api.overlayToggle(visible);
+        const shown = await api.overlayToggle(visible, overlayInteractive);
         setOverlay(shown);
         localStorage.setItem("aequalis.overlay", shown ? "1" : "0");
         notify(
           "success",
           shown ? t("悬浮窗已显示") : t("悬浮窗已隐藏"),
-          shown ? t("鼠标穿透，不挡操作", "Click-through, never blocks input") : undefined,
+          shown
+            ? t(
+                overlayInteractive ? "可拖动，位置自动保存" : "鼠标穿透，不挡操作",
+                overlayInteractive ? "Draggable, position saved" : "Click-through, never blocks input",
+              )
+            : undefined,
         );
       } catch (cause) {
         const error = cause as ApiError;
         notify("error", t("切换悬浮窗失败"), `${error.code} · ${error.message}`);
+      }
+    },
+    [notify, overlayInteractive],
+  );
+
+  const handleOverlayInteractive = useCallback(
+    async (interactive: boolean) => {
+      try {
+        const saved = await api.overlaySetInteractive(interactive);
+        setOverlayInteractive(saved);
+        localStorage.setItem("aequalis.overlayInteractive", saved ? "1" : "0");
+        notify(
+          "success",
+          saved ? t("悬浮窗可拖动") : t("悬浮窗已固定为鼠标穿透"),
+          saved
+            ? t("可按住悬浮窗拖动；位置会自动保存", "Drag the overlay; its position is saved")
+            : t("鼠标穿透，点击会落到下方窗口", "Click-through; input reaches the window below"),
+        );
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置悬浮窗交互方式失败"), `${error.code} · ${error.message}`);
       }
     },
     [notify],
@@ -871,7 +901,7 @@ export default function App() {
     let dispose: (() => void) | undefined;
     void listen<string>("tray-action", async (event) => {
       if (event.payload === "overlay") {
-        const shown = await api.overlayToggle();
+        const shown = await api.overlayToggle(undefined, overlayInteractive);
         setOverlay(shown);
         localStorage.setItem("aequalis.overlay", shown ? "1" : "0");
         return;
@@ -892,7 +922,7 @@ export default function App() {
       dispose = unlisten;
     });
     return () => dispose?.();
-  }, [power, handlePower]);
+  }, [power, handlePower, overlayInteractive]);
 
   useEffect(() => {
     const onUndoKey = (event: KeyboardEvent) => {
@@ -1166,9 +1196,11 @@ export default function App() {
             <SettingsPage
               autostart={autostart}
               overlay={overlay}
+              overlayInteractive={overlayInteractive}
               serviceStatus={status}
               onAutostart={handleAutostart}
               onOverlay={handleOverlay}
+              onOverlayInteractive={handleOverlayInteractive}
               onInstallService={handleInstallService}
             />
           ) : page === "events" ? (

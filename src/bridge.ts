@@ -903,12 +903,20 @@ export const api = {
     return call<OverlayMetrics>("overlay_metrics");
   },
 
-  overlayToggle(show?: boolean): Promise<boolean> {
+  overlayToggle(show?: boolean, interactive?: boolean): Promise<boolean> {
     if (!isTauri) {
       mockOverlay = show ?? !mockOverlay;
       return Promise.resolve(mockOverlay);
     }
-    return call<boolean>("overlay_toggle", { show: show ?? null });
+    return call<boolean>("overlay_toggle", {
+      show: show ?? null,
+      interactive: interactive ?? null,
+    });
+  },
+
+  overlaySetInteractive(interactive: boolean): Promise<boolean> {
+    if (!isTauri) return Promise.resolve(interactive);
+    return call<boolean>("overlay_set_interactive", { interactive });
   },
 
   autostartGet(): Promise<boolean> {

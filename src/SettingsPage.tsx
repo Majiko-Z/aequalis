@@ -9,16 +9,20 @@ import type { ServiceStatus } from "./types";
 export default function SettingsPage({
   autostart,
   overlay,
+  overlayInteractive,
   serviceStatus,
   onAutostart,
   onOverlay,
+  onOverlayInteractive,
   onInstallService,
 }: {
   autostart: boolean;
   overlay: boolean;
+  overlayInteractive: boolean;
   serviceStatus: ServiceStatus | null;
   onAutostart: (enabled: boolean) => void;
   onOverlay: (visible: boolean) => void;
+  onOverlayInteractive: (interactive: boolean) => void;
   onInstallService: () => void;
 }) {
   const system = serviceStatus?.system ?? false;
@@ -206,10 +210,22 @@ export default function SettingsPage({
 
         <div className="setting-row">
           <div>
-            <b>{t("悬浮窗鼠标穿透")}</b>
-            <p>{t("悬浮窗启用 WS_EX_TRANSPARENT，点击直接落到下面的游戏/窗口，不会有交互。")}</p>
+            <b>{t("悬浮窗可拖动")}</b>
+            <p>
+              {t(
+                "开启后按住悬浮窗可拖动，松开自动保存位置；关闭后鼠标穿透、不可操作，点击会落到下面的游戏/窗口。位置和开关状态会在下次启动时恢复。",
+                "On: drag the overlay, and its position is saved. Off: mouse click-through, so input reaches the game/window below. Position and on/off state are restored on the next launch.",
+              )}
+            </p>
           </div>
-          <span className="setting-state">{t("已启用")}</span>
+          <button
+            className={`toggle ${overlayInteractive ? "on" : ""}`}
+            onClick={() => onOverlayInteractive(!overlayInteractive)}
+            aria-pressed={overlayInteractive}
+            aria-label={t("切换悬浮窗可拖动")}
+          >
+            <i />
+          </button>
         </div>
       </div>
 

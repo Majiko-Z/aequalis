@@ -617,7 +617,7 @@ fn overlay_metrics(state: State<'_, AppState>) -> Result<OverlayMetrics, UiError
 }
 
 #[tauri::command]
-fn overlay_toggle(app: tauri::AppHandle, show: Option<bool>) -> bool {
+fn overlay_toggle(app: tauri::AppHandle, show: Option<bool>, interactive: Option<bool>) -> bool {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("overlay") else {
         return false;
@@ -627,14 +627,28 @@ fn overlay_toggle(app: tauri::AppHandle, show: Option<bool>) -> bool {
         let _ = window.show();
         let _ = window.set_always_on_top(true);
         #[cfg(windows)]
-        std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            make_click_through();
-        });
+        {
+            let click_through = !interactive.unwrap_or(false);
+            set_overlay_click_through(click_through);
+            // Some window-show paths reset the extended style after the show
+            // request; re-apply once more on the next frame.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                set_overlay_click_through(click_through);
+            });
+        }
     } else {
         let _ = window.hide();
     }
     visible
+}
+
+#[tauri::command]
+fn overlay_set_interactive(app: tauri::AppHandle, interactive: bool) -> bool {
+    let _ = app;
+    #[cfg(windows)]
+    set_overlay_click_through(!interactive);
+    interactive
 }
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -1036,15 +1050,9 @@ pub fn run() {
             .always_on_top(true)
             .skip_taskbar(true)
             .resizable(false)
+            .maximizable(false)
             .visible(false)
             .build()?;
-            #[cfg(windows)]
-            {
-                std::thread::spawn(|| {
-                    std::thread::sleep(std::time::Duration::from_millis(800));
-                    make_click_through();
-                });
-            }
 
             Ok(())
         })
@@ -1094,6 +1102,7 @@ pub fn run() {
             mem_trim,
             overlay_metrics,
             overlay_toggle,
+            overlay_set_interactive,
             autostart_get,
             autostart_set,
             gpu_preference_get,
@@ -1106,7 +1115,7 @@ pub fn run() {
 }
 
 #[cfg(windows)]
-fn make_click_through() {
+fn set_overlay_click_through(enabled: bool) {
     use windows::core::w;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
@@ -1120,11 +1129,15 @@ fn make_click_through() {
     };
     unsafe {
         let style = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let updated = style
+        let mut updated = style
             | WS_EX_LAYERED.0 as isize
-            | WS_EX_TRANSPARENT.0 as isize
             | WS_EX_TOOLWINDOW.0 as isize
             | WS_EX_TOPMOST.0 as isize;
+        if enabled {
+            updated |= WS_EX_TRANSPARENT.0 as isize;
+        } else {
+            updated &= !(WS_EX_TRANSPARENT.0 as isize);
+        }
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated);
         let _ = SetWindowPos(
             hwnd,
