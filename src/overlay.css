@@ -28,14 +28,14 @@ html.overlay-mode #root {
 
 .ov-line {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
 .ov-fps {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
 }
 
@@ -55,10 +55,14 @@ html.overlay-mode #root {
 
 .ov-fps b.ov-fps-missing i {
   display: block;
+}
+
+.ov-missing-bar {
+  display: block;
   width: 7px;
-  height: 2px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.55);
+  height: 1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .ov-fps span {
@@ -69,6 +73,7 @@ html.overlay-mode #root {
 
 .ov-stats {
   display: flex;
+  align-items: center;
   gap: 7px;
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
@@ -76,7 +81,7 @@ html.overlay-mode #root {
 
 .ov-stats div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 2px;
 }
 
@@ -87,6 +92,8 @@ html.overlay-mode #root {
 }
 
 .ov-stats b {
+  display: inline-flex;
+  align-items: center;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.9);
 }

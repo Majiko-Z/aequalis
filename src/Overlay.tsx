@@ -74,7 +74,11 @@ export default function Overlay() {
       <div className="ov-line">
         <div className="ov-fps">
           <b className={metrics?.fps == null ? "ov-fps-missing" : undefined}>
-            {metrics?.fps != null ? metrics.fps.toFixed(0) : <i />}
+            {metrics?.fps == null ? (
+              <i className="ov-missing-bar" />
+            ) : (
+              metrics.fps.toFixed(0)
+            )}
           </b>
           <span>FPS</span>
         </div>
@@ -89,7 +93,13 @@ export default function Overlay() {
           </div>
           <div>
             <span>GPU</span>
-            <b>{metrics?.gpu != null ? `${metrics.gpu.toFixed(0)}%` : "—"}</b>
+            <b>
+              {metrics?.gpu != null ? (
+                `${metrics.gpu.toFixed(0)}%`
+              ) : (
+                <i className="ov-missing-bar" />
+              )}
+            </b>
           </div>
         </div>
       </div>

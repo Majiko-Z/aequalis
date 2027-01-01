@@ -188,9 +188,9 @@
 - 实测：关闭时 `WS_EX_TRANSPARENT=True`；开启后清除，使用真实鼠标输入从 (24,24) 拖到 (474,264)，窗口位置和 `localStorage["aequalis.overlayPosition"]` 同步为 `{"x":474,"y":264}`。
 - 以修改后的 `--tray`（主窗口隐藏）重启：上次开启的悬浮窗仍显示，恢复到 (474,264)，开关状态保持；将开关关闭后重启，窗口仍显示、位置相同且 `WS_EX_TRANSPARENT=True`。主窗口保持隐藏。
 - 测试后把位置恢复为默认 (24,24)，并清除测试位置的 localStorage 项；最终交互开关关闭（穿透），悬浮窗开启。 
-- 2027-01-01 布局：窗口内尺寸从 220×86 改为 220×44；FPS/CPU/MEM/GPU 合并到一行，进程名第二行；`.overlay-root` 背景 `rgba(0,0,0,0)`、边框 0、无 backdrop，只留文字与透明空白。DOM 实测 line 高度 26、窗口 220×44；截图 [overlay-compact.png](../design/overlay-compact.png)。当前普通用户 worker 下 FPS 因权限显示 —。
+- 2027-01-01 布局：窗口内尺寸从 220×86 改为 220×44；FPS/CPU/MEM/GPU 合并到一行，进程名第二行；`.overlay-root` 背景 `rgba(0,0,0,0)`、边框 0、无 backdrop，只留文字与透明空白。DOM 实测 line 高度 21、窗口 220×44；截图 [overlay-compact.png](../design/overlay-compact.png)。当前普通用户 worker 下 FPS 因权限显示 —。
 - GPU：`overlay_metrics.gpu` 原先在服务中硬编码为 `None`，因此悬浮窗始终显示 `—`；2027-01-01 新增 `gpu_usage.rs`，用 PDH `GPU Engine(*)\Utilization Percentage` 每 1 秒采样并汇总，服务日志 `GPU: active (PDH GPU Engine utilization)`，实测 `overlay_metrics.gpu=2.699`、悬浮窗显示 `GPU 1%`。无需管理员。
-- FPS 占位：无数据时不再使用 21px 的 `—`，改为 7×2px CSS 细短横线；有数据仍按数字显示。
+- FPS 占位：无数据时不再使用 21px 的 `—`，改为 7×2px CSS 细短横线；有数据仍按数字显示。后经 GPU 占位对齐调整，FPS 与 GPU 共用 `.ov-missing-bar`（7×1px，实测两者 top=11、y 中心一致）；上述 7×2 为调整前记录。
 - 当前设置摘要：自启动开启；`AequalisSvc` 系统服务未安装；本地 worker 由托盘 UI 拉起。
 
 ### 3.8 既有里程碑证据
