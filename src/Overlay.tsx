@@ -71,22 +71,26 @@ export default function Overlay() {
         if (event.detail === 2) event.stopPropagation();
       }}
     >
-      <div className="ov-fps">
-        <b>{metrics?.fps ? metrics.fps.toFixed(0) : "—"}</b>
-        <span>FPS</span>
-      </div>
-      <div className="ov-stats">
-        <div>
-          <span>CPU</span>
-          <b>{metrics ? `${metrics.cpu.toFixed(0)}%` : "—"}</b>
+      <div className="ov-line">
+        <div className="ov-fps">
+          <b className={metrics?.fps == null ? "ov-fps-missing" : undefined}>
+            {metrics?.fps != null ? metrics.fps.toFixed(0) : <i />}
+          </b>
+          <span>FPS</span>
         </div>
-        <div>
-          <span>MEM</span>
-          <b>{metrics ? `${metrics.memoryPercent.toFixed(0)}%` : "—"}</b>
-        </div>
-        <div>
-          <span>GPU</span>
-          <b>{metrics?.gpu ? `${metrics.gpu.toFixed(0)}%` : "—"}</b>
+        <div className="ov-stats">
+          <div>
+            <span>CPU</span>
+            <b>{metrics ? `${metrics.cpu.toFixed(0)}%` : "—"}</b>
+          </div>
+          <div>
+            <span>MEM</span>
+            <b>{metrics ? `${metrics.memoryPercent.toFixed(0)}%` : "—"}</b>
+          </div>
+          <div>
+            <span>GPU</span>
+            <b>{metrics?.gpu != null ? `${metrics.gpu.toFixed(0)}%` : "—"}</b>
+          </div>
         </div>
       </div>
       <div className="ov-name">{metrics?.foreground ?? t("等待前台窗口")}</div>

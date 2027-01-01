@@ -5,7 +5,7 @@
 | 构建 | 0.1.1 |
 | 日期 | 2027-01-01 |
 | 环境 | Windows build 10.0.26300 x64；16 逻辑核（4 P + 12 E）；WebView2 158；平衡电源计划 |
-| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；2027-01-01 增加进程右键快捷菜单、设置页滚动、Tarkov 高优先级规则保存、卸载前注册表清理提示，以及悬浮窗可拖动开关和位置/开关/显示状态恢复；唯一主要发布缺口是真实代码签名证书 |
+| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；2027-01-01 增加进程右键快捷菜单、设置页滚动、Tarkov 高优先级规则保存、卸载前注册表清理提示，以及悬浮窗可拖动开关、位置恢复和紧凑透明布局；唯一主要发布缺口是真实代码签名证书 |
 
 > 0.1.1 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值。
 > 本文件记录“验证过什么”和“哪里仍有边界”。原始里程碑测试见 [QA-M0](QA-M0.md) 至 [QA-M9](QA-M9.md)；使用说明见 [USER-MANUAL](USER-MANUAL.md)。
@@ -82,6 +82,7 @@
 | 悬浮窗点击穿透/布局 | ✅ | QA-M4：透明、置顶、鼠标穿透、固定左上；独占全屏可能挡住 |
 | FPS/ETW 成功路径 | ✅ | 2026-12-16：SYSTEM 服务日志 `ETW: active`、`FPS: active`；前台 Windows Terminal 时 `overlay_metrics.fps` 实测约 1.9–5.5（0.1.1 服务）；Chrome 前台为 null，因为 Chrome 的 Present 事件来自 GPU 子进程，当前计数器只绑定前台 PID（多进程 GPU 应用的已知限制） |
 | 悬浮窗拖动/穿透开关 | ✅ | 2027-01-01：设置页单开关；开启后 `WS_EX_TRANSPARENT` 清除，实际鼠标拖动从 (24,24) 到 (474,264)，位置写入 localStorage；关闭后恢复穿透；`--tray` 重启后位置/显示/开关状态恢复 |
+| 悬浮窗 GPU 占用 | ✅ | 2027-01-01：PDH `GPU Engine(*)\Utilization Percentage` 每 1 秒采样，服务日志 `GPU: active`；`overlay_metrics.gpu` 实测 2.699，悬浮窗显示 GPU 1% |
 
 ### 2.5 账户、事件与 i18n
 
@@ -187,6 +188,9 @@
 - 实测：关闭时 `WS_EX_TRANSPARENT=True`；开启后清除，使用真实鼠标输入从 (24,24) 拖到 (474,264)，窗口位置和 `localStorage["aequalis.overlayPosition"]` 同步为 `{"x":474,"y":264}`。
 - 以修改后的 `--tray`（主窗口隐藏）重启：上次开启的悬浮窗仍显示，恢复到 (474,264)，开关状态保持；将开关关闭后重启，窗口仍显示、位置相同且 `WS_EX_TRANSPARENT=True`。主窗口保持隐藏。
 - 测试后把位置恢复为默认 (24,24)，并清除测试位置的 localStorage 项；最终交互开关关闭（穿透），悬浮窗开启。 
+- 2027-01-01 布局：窗口内尺寸从 220×86 改为 220×44；FPS/CPU/MEM/GPU 合并到一行，进程名第二行；`.overlay-root` 背景 `rgba(0,0,0,0)`、边框 0、无 backdrop，只留文字与透明空白。DOM 实测 line 高度 26、窗口 220×44；截图 [overlay-compact.png](../design/overlay-compact.png)。当前普通用户 worker 下 FPS 因权限显示 —。
+- GPU：`overlay_metrics.gpu` 原先在服务中硬编码为 `None`，因此悬浮窗始终显示 `—`；2027-01-01 新增 `gpu_usage.rs`，用 PDH `GPU Engine(*)\Utilization Percentage` 每 1 秒采样并汇总，服务日志 `GPU: active (PDH GPU Engine utilization)`，实测 `overlay_metrics.gpu=2.699`、悬浮窗显示 `GPU 1%`。无需管理员。
+- FPS 占位：无数据时不再使用 21px 的 `—`，改为 7×2px CSS 细短横线；有数据仍按数字显示。
 - 当前设置摘要：自启动开启；`AequalisSvc` 系统服务未安装；本地 worker 由托盘 UI 拉起。
 
 ### 3.8 既有里程碑证据

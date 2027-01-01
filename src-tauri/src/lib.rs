@@ -1043,10 +1043,11 @@ pub fn run() {
                 tauri::WebviewUrl::App("index.html".into()),
             )
             .title("Aequalis Overlay")
-            .inner_size(220.0, 86.0)
+            .inner_size(220.0, 44.0)
             .position(24.0, 24.0)
             .decorations(false)
             .transparent(true)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .resizable(false)

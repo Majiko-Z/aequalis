@@ -40,7 +40,7 @@
 - **智能内存整理**：按工作集阈值 `EmptyWorkingSet`，支持手动与可选自动间隔。
 - **托盘与自启动**：关闭主窗口收进托盘；托盘菜单显示/性能模式/悬浮窗/退出；HKCU 启动项以 `--tray` 仅托盘启动。
 - **整体占用**：总览与性能页显示 CPU/内存百分比、总量；悬浮窗同步显示。
-- **透明悬浮窗**：紧凑半透明胶囊，置顶、跳过任务栏，显示 CPU/MEM/前台进程与 FPS；设置里可切换“悬浮窗可拖动”开关：开启后拖动并保存位置，关闭后鼠标穿透；位置、开关状态和是否显示都会在下次启动恢复。FPS 由第一方 ETW（DxgKrnl Present）统计，服务以 SYSTEM 运行时生效。
+- **透明悬浮窗**：紧凑透明胶囊，置顶、跳过任务栏，显示 CPU/MEM/GPU/前台进程与 FPS；GPU 通过 PDH GPU Engine 计数器采样，无需管理员。设置里可切换“悬浮窗可拖动”开关：开启后拖动并保存位置，关闭后鼠标穿透；位置、开关状态和是否显示都会在下次启动恢复。FPS 由第一方 ETW（DxgKrnl Present）统计，服务以 SYSTEM 运行时生效。
 - **操作账本（SQLite）**：前值/后值/来源/结果写入 `%LOCALAPPDATA%\Aequalis\aequalis.db`，服务重启后重新载入；规则来源 `rule:<id>`、ProBalance 来源 `probalance`。
 - **撤销**：事件页、状态条、`Ctrl+Z` 三处入口；撤销前校验当前值，冲突时拒绝而不是盲目写回。
 - **漂移检测**：进程优先级/亲和性被外部改动后，进程表标记「外部修改」，检查器显示同一状态。
@@ -57,7 +57,7 @@
 
 ![性能页](design/app-performance.png)
 
-![悬浮窗（120 FPS 为合成回退测试数据；实机 FPS 需服务以 SYSTEM 运行）](design/overlay.png)
+![悬浮窗（紧凑透明布局；当前普通用户模式下 FPS 显示 —，实机 ETW FPS 需服务以 SYSTEM 运行）](design/overlay-compact.png)
 
 详细记录：[M0 QA](docs/QA-M0.md) · [M1 QA](docs/QA-M1.md) · [M2 QA](docs/QA-M2.md) · [M3 QA](docs/QA-M3.md) · [M4 QA](docs/QA-M4.md)。
 

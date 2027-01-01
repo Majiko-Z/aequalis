@@ -11,6 +11,7 @@
 
 mod etw;
 mod fps_etw;
+mod gpu_usage;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -1256,6 +1257,11 @@ fn serve(enforce_auth: bool) {
         }
     };
 
+    match gpu_usage::start() {
+        Ok(()) => log_line("GPU: active (PDH GPU Engine utilization)"),
+        Err(err) => log_line(&format!("GPU: unavailable ({err})")),
+    }
+
     let foreground = Arc::new(AtomicU32::new(0));
     let cpu_limits: Arc<Mutex<HashMap<(u32, u64), isize>>> = Arc::new(Mutex::new(HashMap::new()));
     let suspended: Arc<Mutex<HashSet<(u32, u64)>>> = Arc::new(Mutex::new(HashSet::new()));
@@ -1796,7 +1802,7 @@ fn dispatch(request: Request, state: &Arc<ServiceState>) -> Response {
                         cpu: snapshot.system_cpu,
                         memory_percent: (used / total * 100.0) as f32,
                         fps,
-                        gpu: None,
+                        gpu: gpu_usage::latest(),
                         foreground,
                     }),
                 )

@@ -456,10 +456,12 @@ English 模式截图：
 
 ## 9. 悬浮窗
 
-![悬浮窗（示例图中的 120 FPS 来自 RTSS 合成回退测试）](../design/overlay.png)
+![悬浮窗（紧凑透明布局）](../design/overlay-compact.png)
 
-- 透明、置顶的小窗，默认位于屏幕左上角。
+- 透明、置顶的小窗，默认位于屏幕左上角；无背景填色、无可见边框，只保留文字和透明空白。
+- 新布局把 FPS、CPU、MEM、GPU 放在同一行，进程名在第二行，窗口内尺寸从 220×86 缩到 220×44，行间距最小化。
 - 显示 FPS、CPU、MEM、GPU、当前前台进程。
+- CPU/MEM 来自系统采样；GPU 来自 Windows `GPU Engine(*)\Utilization Percentage` 性能计数器，每 1 秒汇总一次，不需要管理员。GPU 没有数据时显示 `—`。
 - 从设置页或托盘菜单显示/隐藏。
 - 设置页“悬浮窗可拖动”开关：
   - 开启：按住悬浮窗拖动，松开后保存位置；
@@ -470,7 +472,7 @@ English 模式截图：
 - 本机系统服务实测显示 `ETW: active` 与 `FPS: active`；普通权限 UI 可连接 SYSTEM 服务。服务只接受与服务同目录的 `aequalis.exe`，不要把 UI 复制到其他目录后去连接已安装的系统服务。
 - 本机 0.1.1 + SYSTEM 服务实测：将 **Windows Terminal**（GPU 渲染的前台应用）置于前台时，`overlay_metrics.fps` 返回约 1.9–5.5；当前 0.1.1 服务 ETW/FPS 均为 active。
 - Chrome 置于前台时 `fps` 为 null：Chrome 的 Present 事件来自其 GPU 子进程，而当前 FPS 计数器只绑定前台 PID；这是现版本对多进程 GPU 应用的限制。Windows Terminal、游戏等由前台进程自身呈现的应用可正常计数。
-- 示例图中的 120 FPS 是 RTSS 合成回退测试数据，不是实时游戏帧率。
+- 上面的截图是当前本机普通用户 worker 模式：FPS 显示 `—`（内核 ETW 需要管理员/SYSTEM）；CPU/MEM/GPU 与进程名仍正常显示。示例中的 120 FPS 是历史 RTSS 合成回退测试数据，不是实时游戏帧率。
 
 ---
 
