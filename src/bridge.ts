@@ -25,6 +25,8 @@ import type {
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+const RELEASE_URL = "https://github.com/Majiko-Z/aequalis/releases/latest";
+
 export class ApiError extends Error {
   code: string;
 
@@ -516,6 +518,12 @@ export const api = {
       system: false,
       elevated: false,
     });
+  },
+
+  openReleasePage(): Promise<void> {
+    if (isTauri) return call<void>("open_release_page");
+    window.open(RELEASE_URL, "_blank", "noopener,noreferrer");
+    return Promise.resolve();
   },
 
   setPriority(pid: number, startTime: string, priority: PriorityKey): Promise<ActionResult> {

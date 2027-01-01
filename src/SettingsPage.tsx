@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { setLanguage, t, useLanguage } from "./i18n";
+import { api } from "./bridge";
 import "./settings.css";
 import type { ServiceStatus } from "./types";
 
@@ -33,6 +34,7 @@ export default function SettingsPage({
   const [updateState, setUpdateState] = useState(() => t("尚未检查"));
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [updateFailed, setUpdateFailed] = useState(false);
 
   useEffect(() => {
     void getVersion()
@@ -42,10 +44,12 @@ export default function SettingsPage({
 
   useEffect(() => {
     setUpdateState(t("尚未检查"));
+    setUpdateFailed(false);
   }, [language]);
 
   const checkUpdate = async () => {
     setChecking(true);
+    setUpdateFailed(false);
     setUpdateState(t("正在检查…"));
     try {
       const found = await check();
@@ -59,11 +63,10 @@ export default function SettingsPage({
           : t("当前已是最新版本"),
       );
     } catch (cause) {
-      setUpdateState(
-        `${t("检查失败：", "Update check failed: ")}${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-      );
+      console.error("Update check failed", cause);
+      setUpdate(null);
+      setUpdateFailed(true);
+      setUpdateState(t("检查更新失败。", "Update check failed."));
     } finally {
       setChecking(false);
     }
@@ -72,6 +75,7 @@ export default function SettingsPage({
   const installUpdate = async () => {
     if (!update) return;
     setInstalling(true);
+    setUpdateFailed(false);
     setUpdateState(t(`正在下载 ${update.version}…`, `Downloading ${update.version}…`));
     try {
       await update.downloadAndInstall((event) => {
@@ -92,10 +96,10 @@ export default function SettingsPage({
       setUpdateState(t("安装完成，正在重启…", "Update installed, restarting…"));
       await relaunch();
     } catch (cause) {
+      console.error("Update install failed", cause);
+      setUpdateFailed(true);
       setUpdateState(
-        `${t("更新失败：", "Update failed: ")}${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
+        t("下载或安装更新失败。", "Downloading or installing the update failed."),
       );
       setInstalling(false);
     }
@@ -252,6 +256,24 @@ export default function SettingsPage({
           ) : null}
         </div>
         <p className="panel-text">{updateState}</p>
+        {updateFailed ? (
+          <>
+            <p className="panel-text">
+              {t(
+                "可能是网络原因。建议直接打开 GitHub 下载页，手动下载安装包进行安装。",
+                "This may be a network issue. Open the GitHub downloads page and install the package manually.",
+              )}
+            </p>
+            <div className="update-actions">
+              <button
+                className="btn small primary"
+                onClick={() => void api.openReleasePage()}
+              >
+                {t("打开 GitHub 下载页", "Open GitHub downloads")}
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div className="panel muted-panel">

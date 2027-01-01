@@ -883,6 +883,31 @@ Start-Service -Name 'AequalisSvc'
     Ok("已请求管理员权限；在 UAC 确认后会安装并启动系统服务，FPS 将可用".to_string())
 }
 
+#[tauri::command]
+fn open_release_page() -> Result<(), UiError> {
+    use windows::core::w;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("https://github.com/Majiko-Z/aequalis/releases/latest"),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        return Err(UiError::new(
+            error_code::UNSUPPORTED,
+            "无法打开 GitHub 下载页",
+        ));
+    }
+    Ok(())
+}
+
 fn encode_powershell(script: &str) -> String {
     let bytes: Vec<u8> = script
         .encode_utf16()
@@ -1115,6 +1140,7 @@ pub fn run() {
             gpu_preference_get,
             gpu_preference_set,
             install_service,
+            open_release_page,
             service_available
         ])
         .run(tauri::generate_context!())
