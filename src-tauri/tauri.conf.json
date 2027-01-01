@@ -36,7 +36,8 @@
     "shortDescription": "Windows process scheduling workbench",
     "longDescription": "Aequalis (衡境) is a Windows process scheduling workbench with rules, ProBalance, CPU limits, watchdog and detailed scheduling controls.",
     "resources": {
-      "../release/aequalis-svc.exe": "aequalis-svc.exe"
+      "../release/aequalis-svc.exe": "aequalis-svc.exe",
+      "../scripts/registry-cleanup.ps1": "registry-cleanup.ps1"
     },
     "windows": {
       "nsis": {

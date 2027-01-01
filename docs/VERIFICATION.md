@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 构建 | 0.1.1 |
-| 日期 | 2026-12-16 |
+| 日期 | 2027-01-01 |
 | 环境 | Windows build 10.0.26300 x64；16 逻辑核（4 P + 12 E）；WebView2 158；平衡电源计划 |
-| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；唯一主要发布缺口是真实代码签名证书 |
+| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；2027-01-01 增加进程右键快捷菜单、设置页滚动、Tarkov 高优先级规则保存和卸载前注册表清理提示；唯一主要发布缺口是真实代码签名证书 |
 
 > 0.1.1 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值。
 > 本文件记录“验证过什么”和“哪里仍有边界”。原始里程碑测试见 [QA-M0](QA-M0.md) 至 [QA-M9](QA-M9.md)；使用说明见 [USER-MANUAL](USER-MANUAL.md)。
@@ -35,7 +35,9 @@
 | 内存优先级 | ✅ | QA-M7：normal → low 快照回读，账本/撤销复核 |
 | CPU Sets（软亲和） | ✅ | QA-M8：API/UI 设置 `[256..259]`/`[258,259]`，快照回读和撤销复核 |
 | 导出进程快照 | ✅ | QA-M0：下载 JSON |
-| 钉住为规则 | ✅ | UI 流程已实现；只保存优先级/亲和性（不复制 GPU/CPU Sets/线程动作） |
+| 钉住为规则 | ✅ | UI 流程已实现；只保存优先级/亲和性（不复制 GPU/CPU Sets/线程动作）。2027-01-01 `EscapeFromTarkov · 高优先级` 保存成功，服务重启载入 3 条规则，当时 Tarkov 进程为 High |
+| 右键快捷菜单 | ✅ | 2027-01-01：进程行右键弹出应用内优先级/挂起/效率模式/钉住/复制菜单，WebView 默认菜单被抑制；菜单可关闭、可读当前优先级 |
+| 设置页滚动 | ✅ | 2027-01-01：1200×720 下 `.settings-page` 的 scrollHeight 878 > clientHeight 616；滚轮可滚动到最后一行和软件更新/托盘菜单区域 |
 
 ### 2.2 M9 控制
 
@@ -43,7 +45,7 @@
 | --- | --- | --- |
 | 挂起/恢复 | ✅ | QA-M9：`cmd.exe` 挂起后 `suspended=true`，恢复后 `false`；账本/撤销 |
 | GPU 优先级 | ✅ | QA-M9：Chrome GPU 进程 `normal → high → normal` 快照回读；无 GPU 上下文的 cmd 返回无效参数（预期）；实时档禁用 |
-| GPU 适配器偏好 | ✅ | QA-M9：`UserGpuPreferences` 写入/读回，恢复 system；只影响当前用户，目标需重启 |
+| GPU 适配器偏好 | ✅ | QA-M9：`UserGpuPreferences` 写入/读回，恢复 system；只影响当前用户，目标需重启。2027-01-01 首次修改前把原 `GpuPreference` 写入 `gpu-preference-backup.tsv`，供卸载逐项恢复 |
 | 线程列表 | ✅ | QA-M9：`cmd.exe` 4 线程列表，TID/优先级/提升/亲和性显示 |
 | 线程优先级 | ✅ | QA-M9：`normal → aboveNormal` 回读 |
 | 线程优先级提升开关 | ✅ | QA-M9：`enabled → disabled` 回读 |
@@ -109,6 +111,7 @@
 | 服务开机启动/无 UI 规则 | ✅ | 2026-12-16：服务 StartMode=Auto、UI 进程数 0、路径规则目标优先级变为 BelowNormal（服务运行中）；未做真实重启，验证的是 SCM 启动/自动启动配置 |
 | 无 UI 的前台条件/保活 | 🟡 | `foregroundOnly` 依赖 UI 传前台 PID；`keepRunning` 由用户会话 UI 执行，UI 不运行时不能保证 |
 | 卸载时删除 Windows 服务 | ❌ | 当前卸载路径不自动删除服务；应先运行 `uninstall-service.ps1` |
+| 卸载前注册表清理 | ✅ | 2027-01-01：交互卸载清单逐项显示 GPU 偏好、开机自启动、可选 IFEO；实测临时 GPU 偏好记录可恢复/移除，自启动项可移除并重新启用；静默卸载跳过；NSIS hook 编译通过 |
 | 安装器自定义 `/D` 目录 | ❌ | 本次 `/D=...` 未覆盖 Tauri per-machine 默认路径，实际落到 Program Files |
 | 代码签名（真实证书） | ❌ | 本机无发布证书，安装包 `NotSigned` |
 | 签名脚本链路 | ✅ | 自签 thumbprint 和 PFX 两条路径成功；测试后证书/副本清理；时间戳服务器不稳定，支持 `-NoTimestamp` |
@@ -166,7 +169,17 @@
 - 用户级托盘 worker（本机最终模式）：无系统服务时以 `--tray` 启动 0.1.1，主窗口隐藏；`aequalis.exe` 自动启动子进程 `aequalis-svc.exe`，`svc_status` 为 connected、`system=false`、`elevated=false`。创建路径规则并启动该路径下 `cmd.exe` 副本，4 秒后其 `PriorityClass=BelowNormal`，期间没有管理员/系统服务。
 - 结论：不安装系统服务、不需要管理员权限时，托盘自启 + UI 拉起的用户级 worker 即可让路径等规则在后台生效；从托盘“退出”会停止该本地 worker。`foregroundOnly` 与 `keepRunning` 仍依赖 UI（托盘运行时满足）。
 
-### 3.6 既有里程碑证据
+### 3.6 2027-01-01 第六批：快捷菜单、Tarkov 规则、注册表清理与设置滚动
+
+- 进程页右键菜单：新增 `ProcessContextMenu`，优先级/实时禁用、挂起/恢复、效率模式、钉住为规则、复制路径；全局抑制 WebView 默认右键菜单。
+- Tarkov：检查时 PID 5716 的 `EscapeFromTarkov` 为 High，但数据库只有 2 条记事本规则，High 是手动的单次 `source=manual` 事件，未保存为规则；随后通过快捷菜单设置高优先级。首次快速钉住时菜单快照仍是 normal，保存成了旧值，已修复 `pinRuleFor` 读取最新服务快照，并把规则更新为 `EscapeFromTarkov · 高优先级`（matchKind=name, pattern=`EscapeFromTarkov.exe`, priority=high, affinity=null）。服务重启日志 `rules loaded: 3`，重启后 Tarkov 仍为 High。`EscapeFromTarkov_BE.exe` 不在匹配内。
+- 注册表清理：新增 `gpu-preference-backup.tsv` 原值日志与 `scripts/registry-cleanup.ps1`。临时映像设为 high 时日志记录原值为空；交互清单显示为已勾选；点击清理后 GPU 偏好移除并移除 HKCU Run 自启动；之后恢复自启动并清理测试数据。Tarkov 既有 GPU 偏好（原先未记录）在清单中以未勾选“未由 Aequalis 记录”出现，未被改动。
+- IFEO 手动优先级：清单扫描 `CpuPriorityClass`/`IoPriority`/`PagePriority` 但默认不勾选；本机没有 IFEO 项。删除需要管理员权限，失败时显示警告。
+- 设置滚动根因：`.page` 是 flex column，子项默认 `flex-shrink:1`，设置列表被压缩且 `overflow:hidden` 裁切。修复为 `.page.settings-page { overflow-y:auto }` 且子项 `flex:0 0 auto`；1200×720 下 scrollHeight 878、clientHeight 616，滚轮后 scrollTop 262。
+- 清理：测试用的临时 GPU 偏好、日志行、清理清单测试项已清除；系统服务未安装；应用自启动保持开启；本地 worker 继续随托盘运行。
+- 截图：[进程右键快捷菜单](../design/context-menu-tarkov.png)、[设置页滚动到底部](../design/settings-scrolled.png)。
+
+### 3.7 既有里程碑证据
 
 - [QA-M0](QA-M0.md)：采样、进程表、优先级、搜索/筛选/排序。
 - [QA-M3](QA-M3.md)：规则、亲和性规则应用。

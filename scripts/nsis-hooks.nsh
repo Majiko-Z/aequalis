@@ -59,6 +59,17 @@ Var /GLOBAL AequalisSvcWait
   nsExec::ExecToLog 'taskkill.exe /IM aequalis-svc.exe /F'
 !macroend
 
+!macro NSIS_HOOK_PREUNINSTALL
+  ; Offer a per-entry registry cleanup before files are removed. Interactive
+  ; uninstall only; silent uninstall must never block.
+  IfSilent AequalisRegistryCleanupSkip
+  IfFileExists "$INSTDIR\registry-cleanup.ps1" 0 AequalisRegistryCleanupSkip
+  DetailPrint "Opening Aequalis registry cleanup"
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\registry-cleanup.ps1"'
+  Pop $0
+  AequalisRegistryCleanupSkip:
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ${If} $AequalisSvcWasRunning == 1
     DetailPrint "Restarting AequalisSvc"

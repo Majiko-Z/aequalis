@@ -682,6 +682,40 @@ fn autostart_set(enabled: bool) -> Result<(), UiError> {
     Err(UiError::new(error_code::UNSUPPORTED, "仅支持 Windows"))
 }
 
+/// Keep a small per-user journal of GPU preference edits so the uninstaller can
+/// offer to restore only the value Aequalis changed. The file is a TSV of
+/// `image<TAB>original-gpu-preference` (empty = value absent).
+fn record_gpu_preference_journal(image: &str, current: &str) {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let directory = std::path::PathBuf::from(local).join("Aequalis");
+    if std::fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let path = directory.join("gpu-preference-backup.tsv");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        if existing
+            .lines()
+            .any(|line| line.split('\t').next() == Some(image))
+        {
+            return;
+        }
+    }
+    let original = current
+        .split(';')
+        .find_map(|part| part.trim().strip_prefix("GpuPreference="))
+        .unwrap_or("");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        use std::io::Write;
+        let _ = writeln!(file, "{image}\t{original}");
+    }
+}
+
 #[tauri::command]
 fn gpu_preference_get(image: String) -> Result<String, UiError> {
     #[cfg(windows)]
@@ -730,6 +764,20 @@ fn gpu_preference_set(image: String, preference: String) -> Result<String, UiErr
             .create_subkey("Software\\Microsoft\\DirectX\\UserGpuPreferences")
             .map_err(|err| UiError::new(error_code::INTERNAL, err.to_string()))?;
         let current: String = key.get_value(&image).unwrap_or_default();
+        let original = current
+            .split(';')
+            .find_map(|part| part.trim().strip_prefix("GpuPreference="))
+            .unwrap_or("");
+        let unchanged = match preference.as_str() {
+            "system" => original.is_empty(),
+            "power" => original == "1",
+            "high" => original == "2",
+            _ => false,
+        };
+        if unchanged {
+            return Ok(preference);
+        }
+        record_gpu_preference_journal(&image, &current);
         let mut parts: Vec<String> = current
             .split(';')
             .map(str::trim)

@@ -146,6 +146,11 @@ Aequalis 有两种运行身份：
 - 表格显示进程、PID、CPU、内存、优先级、亲和性、状态。
 - “状态”可能是受管、可管理、系统关键、外部修改、拒绝访问等。
 - 受保护或权限不足的进程仍然显示，但检查器会禁用可编辑操作。
+- 右键进程行会打开应用内快捷菜单，不再弹出 WebView 的网页菜单：优先级（空闲/低于正常/正常/高于正常/高，实时禁用）、挂起/恢复、效率模式、钉住为规则、复制进程路径。
+- “钉住为规则”会读取服务当前实际状态，保存为按进程名匹配的规则；之后启动同名进程自动应用。要排除 `EscapeFromTarkov.exe` 与 `EscapeFromTarkov_BE.exe` 的混淆，匹配串只写前者。
+- 设置页在窗口较小时支持滚动；右侧滚动条可到达“关闭主窗口=收进托盘”下方的配置以及软件更新区域。
+
+![进程右键快捷菜单](../design/context-menu-tarkov.png)
 
 ### 3.2 检查器
 
@@ -384,7 +389,7 @@ Aequalis 有两种运行身份：
 ### 6.3 哪些动作不写账本
 
 - 线程级优先级、优先级提升、线程亲和性：即时线程控制，不写主账本。
-- 手动 GPU 适配器偏好：用户注册表设置，不写账本。
+- 手动 GPU 适配器偏好：写入当前用户 `UserGpuPreferences`，不写账本；Aequalis 首次改动某个映像时记录原 `GpuPreference` 到 `%LOCALAPPDATA%\Aequalis\gpu-preference-backup.tsv`，卸载时可逐项恢复/移除。
 - CPU 上限手动操作：当前版本不把它作为可撤销的优先级/亲和性账本动作；规则 CPU 上限由服务单独管理。
 - 服务产生的自动化事件中，ProBalance、规则动作、默认动作、Watchdog“降低优先级”会写账本；Watchdog 的“终止/仅记录”只写服务日志。
 
@@ -416,6 +421,8 @@ Aequalis 有两种运行身份：
 ## 8. 设置页
 
 ![设置页](../design/manual-settings.png)
+
+![设置页滚动到下方（1200×720）](../design/settings-scrolled.png)
 
 - **界面语言**：简体中文 / English；保存在本机。设置页、导航、各页面静态文案会切换；服务返回的常见动作回执也做了英文映射。
 - **后台服务身份**：显示系统服务/管理员/普通用户；显示 FPS 是否可用；普通用户或本地服务可点击“安装为系统服务”（需要管理员确认）。
@@ -469,6 +476,7 @@ English 模式截图：
 | --- | --- |
 | 用户数据库（规则、账本、配置） | `%LOCALAPPDATA%\Aequalis\aequalis.db` |
 | 本地控制台服务日志 | `%LOCALAPPDATA%\Aequalis\svc.log` |
+| GPU 偏好原值备份 | `%LOCALAPPDATA%\Aequalis\gpu-preference-backup.tsv` |
 | SYSTEM 服务数据库/日志 | `%SystemRoot%\System32\config\systemprofile\AppData\Local\Aequalis\` |
 | 规则导出 | 浏览器下载目录中的 `aequalis-rules.json`（由页面导出） |
 | 进程快照导出 | 浏览器下载目录中的快照 JSON（由“导出快照”触发） |
@@ -489,7 +497,14 @@ English 模式截图：
 
 - 构建：`scripts/build-installer.ps1`。
 - NSIS 会在安装/更新前停止正在运行的 `AequalisSvc`，最多等待 15 秒；停止失败时交互安装会提示，静默安装会中止。安装后只有原本运行的服务才会重新启动。
-- 卸载应用前，如果已安装系统服务，建议先卸载系统服务；当前卸载 hook 没有自动删除系统服务。
+- 交互卸载前会弹出“Aequalis 卸载清理：注册表项”清单；每项单独勾选，默认只勾选 Aequalis 记录过的 GPU 偏好和开机自启动项：
+  - Aequalis 记录过的 GPU 偏好：恢复首次修改前的 `GpuPreference`；原来不存在则移除该分量；
+  - 注册表中现存的其它 `UserGpuPreferences` GPU 偏好：列出但默认不勾选（便于处理手动改过的项，也避免误删）；
+  - 手动/第三方 IFEO 的 `CpuPriorityClass`/`IoPriority`/`PagePriority`：列出但默认不勾选，删除需要管理员；
+  - 开机自启动 HKCU Run `Aequalis`：默认勾选；
+  - 选择“清理所选并继续卸载”或“全部保留”；静默卸载跳过此提示。
+- 清单不会删除规则数据库、事件账本或本地规则；它只处理上述注册表项。
+- 卸载应用前，如果已安装系统服务，仍建议先卸载系统服务；当前卸载 hook 没有自动删除系统服务。
 - 本机构建已实测：
   - 无服务状态静默安装/卸载；
   - 服务运行状态 `/S /UPDATE` 更新，服务 PID 从 9584 变为 5988，退出码 0。

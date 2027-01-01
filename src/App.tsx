@@ -29,8 +29,7 @@ import type {
   Topology,
 } from "./types";
 
-type PageId =
-  | "overview"
+type PageId =  | "overview"
   | "processes"
   | "rules"
   | "automation"
@@ -39,6 +38,8 @@ type PageId =
   | "settings";
 
 type FilterId = "all" | "hot" | "managed" | "denied" | "critical";
+
+type ProcessMenuState = { process: ProcInfo; x: number; y: number };
 
 type IconName =
   | "overview"
@@ -297,6 +298,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<"cpu" | "memory" | "name">("cpu");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [processMenu, setProcessMenu] = useState<ProcessMenuState | null>(null);
   const [toast, setToast] = useState<{ kind: "success" | "error"; title: string; detail?: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [events, setEvents] = useState<LedgerEvent[]>([]);
@@ -567,38 +569,60 @@ export default function App() {
     [notify, refreshLedger],
   );
 
+  const pinRuleFor = useCallback(
+    async (target: ProcInfo) => {
+      try {
+        // The context menu can be open across a snapshot tick. Read the current
+        // service state so pinning saves what is actually applied now.
+        const fresh = await api
+          .snapshot()
+          .then((next) =>
+            next.processes.find(
+              (process) =>
+                process.pid === target.pid && process.startTime === target.startTime,
+            ),
+          )
+          .catch(() => undefined);
+        const pinned = fresh ?? target;
+        const result = await api.ruleUpsert({
+          id: null,
+          name: `${pinned.name} ${t("规则", "rule")}`,
+          enabled: true,
+          matchKind: "name",
+          matchPattern: pinned.name,
+          priority: pinned.priority ?? null,
+          affinity: pinned.affinityMask ?? null,
+          foregroundOnly: false,
+          powerSource: "any",
+          maxInstances: null,
+          keepRunning: false,
+          watchdogCpu: null,
+          watchdogSecs: 10,
+          watchdogAction: "none",
+          cpuLimit: null,
+          efficiencyMode: null,
+          ioPriority: null,
+          memoryPriority: null,
+          cpuSets: null,
+          gpuPriority: null,
+        });
+        notify(
+          "success",
+          t(`已钉住「${result.rule.name}」`, `Pinned "${result.rule.name}"`),
+          result.apply.message,
+        );
+        refreshRules();
+      } catch (cause) {
+        const apiError = cause as ApiError;
+        notify("error", t("创建规则失败"), `${apiError.code} · ${apiError.message}`);
+      }
+    },
+    [notify, refreshRules],
+  );
+
   const pinRule = useCallback(async () => {
-    if (!selected) return;
-    try {
-      const result = await api.ruleUpsert({
-        id: null,
-        name: `${selected.name} ${t("规则", "rule")}`,
-        enabled: true,
-        matchKind: "name",
-        matchPattern: selected.name,
-        priority: selected.priority ?? null,
-        affinity: selected.affinityMask ?? null,
-        foregroundOnly: false,
-        powerSource: "any",
-        maxInstances: null,
-        keepRunning: false,
-        watchdogCpu: null,
-        watchdogSecs: 10,
-        watchdogAction: "none",
-        cpuLimit: null,
-        efficiencyMode: null,
-        ioPriority: null,
-        memoryPriority: null,
-        cpuSets: null,
-        gpuPriority: null,
-      });
-      notify("success", t(`已钉住「${result.rule.name}」`, `Pinned "${result.rule.name}"`), result.apply.message);
-      refreshRules();
-    } catch (cause) {
-      const apiError = cause as ApiError;
-      notify("error", t("创建规则失败"), `${apiError.code} · ${apiError.message}`);
-    }
-  }, [selected, notify, refreshRules]);
+    if (selected) await pinRuleFor(selected);
+  }, [pinRuleFor, selected]);
 
   useEffect(() => {
     if (typeof localStorage === "undefined") return;
@@ -913,6 +937,115 @@ export default function App() {
     [selected, pending, handleResult, notify],
   );
 
+  const openProcessMenu = useCallback((process: ProcInfo, x: number, y: number) => {
+    setSelectedKey(processKey(process));
+    setProcessMenu({
+      process,
+      x: Math.max(8, Math.min(x, window.innerWidth - 236)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 374)),
+    });
+  }, []);
+
+  const applyPriorityTo = useCallback(
+    async (target: ProcInfo, priority: PriorityKey) => {
+      if (pending) return;
+      setPending(true);
+      try {
+        handleResult(await api.setPriority(target.pid, target.startTime, priority));
+      } catch (cause) {
+        const apiError = cause as ApiError;
+        notify("error", t("调整失败"), `${apiError.code} · ${apiError.message}`);
+      } finally {
+        setPending(false);
+      }
+    },
+    [pending, handleResult, notify],
+  );
+
+  const suspendTo = useCallback(
+    async (target: ProcInfo, suspended: boolean) => {
+      if (pending) return;
+      setPending(true);
+      try {
+        const result = await api.setSuspended(target.pid, target.startTime, suspended);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("挂起/恢复失败"), `${error.code} · ${error.message}`);
+      } finally {
+        setPending(false);
+      }
+    },
+    [pending, notify, refreshLedger],
+  );
+
+  const efficiencyTo = useCallback(
+    async (target: ProcInfo, enabled: boolean) => {
+      if (pending) return;
+      setPending(true);
+      try {
+        const result = await api.setEfficiency(target.pid, target.startTime, enabled);
+        notify("success", result.message);
+        refreshLedger();
+      } catch (cause) {
+        const error = cause as ApiError;
+        notify("error", t("设置 Efficiency Mode 失败"), `${error.code} · ${error.message}`);
+      } finally {
+        setPending(false);
+      }
+    },
+    [pending, notify, refreshLedger],
+  );
+
+  const copyProcessPath = useCallback(
+    async (target: ProcInfo) => {
+      if (!target.image) return;
+      try {
+        await navigator.clipboard.writeText(target.image);
+        notify("success", t("已复制进程路径"), target.image);
+      } catch {
+        const area = document.createElement("textarea");
+        area.value = target.image;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand("copy");
+        area.remove();
+        if (copied) notify("success", t("已复制进程路径"), target.image);
+        else notify("error", t("复制失败"), target.image);
+      }
+    },
+    [notify],
+  );
+
+  useEffect(() => {
+    const suppress = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      event.preventDefault();
+    };
+    window.addEventListener("contextmenu", suppress);
+    return () => window.removeEventListener("contextmenu", suppress);
+  }, []);
+
+  useEffect(() => {
+    if (!processMenu) return;
+    const close = () => setProcessMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [processMenu]);
+
   const exportSnapshot = useCallback(() => {
     if (!snapshot) return;
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
@@ -975,6 +1108,7 @@ export default function App() {
                 onSort={setSortKey}
                 selectedKey={selectedKey}
                 onSelect={(process) => setSelectedKey(processKey(process))}
+                onProcessContextMenu={openProcessMenu}
                 snapshot={snapshot}
                 error={error}
                 onExport={exportSnapshot}
@@ -1056,6 +1190,34 @@ export default function App() {
           onUndo={handleUndo}
         />
       </div>
+
+      {processMenu ? (
+        <ProcessContextMenu
+          menu={processMenu}
+          pending={pending}
+          onClose={() => setProcessMenu(null)}
+          onPriority={(priority) => {
+            void applyPriorityTo(processMenu.process, priority);
+            setProcessMenu(null);
+          }}
+          onSuspend={() => {
+            void suspendTo(processMenu.process, !processMenu.process.suspended);
+            setProcessMenu(null);
+          }}
+          onEfficiency={() => {
+            void efficiencyTo(processMenu.process, !processMenu.process.efficiencyMode);
+            setProcessMenu(null);
+          }}
+          onPinRule={() => {
+            void pinRuleFor(processMenu.process);
+            setProcessMenu(null);
+          }}
+          onCopyPath={() => {
+            void copyProcessPath(processMenu.process);
+            setProcessMenu(null);
+          }}
+        />
+      ) : null}
 
       {toast ? (
         <div className={`toast ${toast.kind}`} role="status">
@@ -1236,6 +1398,143 @@ function Topbar({
   );
 }
 
+function ProcessContextMenu({
+  menu,
+  pending,
+  onClose,
+  onPriority,
+  onSuspend,
+  onEfficiency,
+  onPinRule,
+  onCopyPath,
+}: {
+  menu: ProcessMenuState;
+  pending: boolean;
+  onClose: () => void;
+  onPriority: (priority: PriorityKey) => void;
+  onSuspend: () => void;
+  onEfficiency: () => void;
+  onPinRule: () => void;
+  onCopyPath: () => void;
+}) {
+  const process = menu.process;
+  const canEdit = process.access && !process.isCritical && !pending;
+  return (
+    <div
+      className="ctx-layer"
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        className="ctx-menu"
+        data-testid="process-context-menu"
+        role="menu"
+        style={{ left: menu.x, top: menu.y }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        <div className="ctx-head">
+          <b>{process.name}</b>
+          <span>PID {process.pid}</span>
+          {process.image ? <small title={process.image}>{process.image}</small> : null}
+        </div>
+        <div className="ctx-label">{t("优先级")}</div>
+        {PRIORITIES.map((priority) => (
+          <button
+            key={priority.key}
+            type="button"
+            className={`ctx-item ${process.priority === priority.key ? "current" : ""}`}
+            role="menuitem"
+            disabled={!canEdit}
+            onClick={() => {
+              onPriority(priority.key);
+              onClose();
+            }}
+          >
+            <span className="ctx-check">{process.priority === priority.key ? "✓" : ""}</span>
+            {t(priority.label)}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="ctx-item"
+          role="menuitem"
+          disabled
+          title={t("实时优先级在 M0 被策略禁用", "Realtime priority is disabled by policy")}
+        >
+          <span className="ctx-check" />
+          {t("实时")}
+        </button>
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item"
+          role="menuitem"
+          disabled={!canEdit}
+          onClick={() => {
+            onSuspend();
+            onClose();
+          }}
+        >
+          <span className="ctx-check" />
+          {process.suspended ? t("恢复进程") : t("挂起进程")}
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          role="menuitem"
+          disabled={!canEdit}
+          onClick={() => {
+            onEfficiency();
+            onClose();
+          }}
+        >
+          <span className="ctx-check" />
+          {process.efficiencyMode ? t("关闭效率模式") : t("开启效率模式")}
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          role="menuitem"
+          disabled={!canEdit}
+          onClick={() => {
+            onPinRule();
+            onClose();
+          }}
+          title={t("保存当前优先级与亲和性，游戏下次启动自动应用", "Save current priority and affinity for future launches")}
+        >
+          <span className="ctx-check" />
+          {t("钉住为规则")}
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          role="menuitem"
+          disabled={!process.image}
+          onClick={() => {
+            onCopyPath();
+            onClose();
+          }}
+        >
+          <span className="ctx-check" />
+          {t("复制进程路径")}
+        </button>
+        {!process.access || process.isCritical ? (
+          <div className="ctx-note">{t("该进程受保护或权限不足，仅可复制路径。", "Protected process: editing is unavailable.")}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function ProcessPage({
   rows,
   counts,
@@ -1246,6 +1545,7 @@ function ProcessPage({
   onSort,
   selectedKey,
   onSelect,
+  onProcessContextMenu,
   snapshot,
   error,
   onExport,
@@ -1260,6 +1560,7 @@ function ProcessPage({
   onSort: (key: "cpu" | "memory" | "name") => void;
   selectedKey: string | null;
   onSelect: (process: ProcInfo) => void;
+  onProcessContextMenu: (process: ProcInfo, x: number, y: number) => void;
   snapshot: Snapshot | null;
   error: string | null;
   onExport: () => void;
@@ -1365,6 +1666,11 @@ function ProcessPage({
                 key={key}
                 className={`trow ${selectedKey === key ? "selected" : ""}`}
                 onClick={() => onSelect(process)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onProcessContextMenu(process, event.clientX, event.clientY);
+                }}
               >
                 <span className="cell proc">
                   <span className={`picon ${iconTone(process)}`}>{initials(process.name)}</span>

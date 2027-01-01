@@ -90,3 +90,15 @@
   margin: 10px 0;
   flex-wrap: wrap;
 }
+
+/* Settings is taller than the viewport on typical laptop heights. */
+.page.settings-page {
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+/* The parent .page is a flex column; without this, flex-shrink compresses
+   the settings list and clips rows that should be reachable by scrolling. */
+.page.settings-page > * {
+  flex: 0 0 auto;
+}
