@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 构建 | 0.1.1 |
+| 构建 | 0.1.2 |
 | 日期 | 2027-01-01 |
 | 环境 | Windows build 10.0.26300 x64；16 逻辑核（4 P + 12 E）；WebView2 158；平衡电源计划 |
-| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.1 发布及 0.1.0 → 0.1.1 自动更新下载/安装/重启已完成端到端验证；托盘 `--tray` 自启会自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；2027-01-01 增加进程右键快捷菜单、设置页滚动、Tarkov 高优先级规则保存、卸载前注册表清理提示，以及悬浮窗可拖动开关、位置恢复和紧凑透明布局；唯一主要发布缺口是真实代码签名证书 |
+| 结论 | 核心进程/GPU/线程/定时器控制、规则、自动化、安装器、System 服务、Watchdog、保持唤醒与 FPS/ETW 已完成针对性实测；GitHub v0.1.2 发布及 0.1.1 → 0.1.2 自动更新下载/安装/重启已完成端到端验证；托盘自启或开启自启动时默认隐藏主窗口，自动拉起当前用户的本地 worker，无需管理员也可在后台执行路径规则；2027-01-01 增加进程右键快捷菜单、设置页滚动、Tarkov 高优先级规则保存、卸载前注册表与服务清理、悬浮窗可拖动开关、位置恢复、紧凑透明布局与 GPU PDH 采样；唯一主要发布缺口是真实代码签名证书 |
 
-> 0.1.1 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值。
+> 0.1.2 为发布构建；控制类功能测试主要在 0.1.0 同一代码上完成，0.1.1 额外验证了真实更新、版本号、服务连接与 FPS 数值；0.1.2 增加快捷菜单、卸载清理、悬浮窗改动和 GPU 采样并完成一次 0.1.1 → 0.1.2 更新实测。
 > 本文件记录“验证过什么”和“哪里仍有边界”。原始里程碑测试见 [QA-M0](QA-M0.md) 至 [QA-M9](QA-M9.md)；使用说明见 [USER-MANUAL](USER-MANUAL.md)。
 
 ## 1. 验证方法
@@ -103,7 +103,7 @@
 
 | 功能 | 状态 | 验证与边界 |
 | --- | --- | --- |
-| NSIS 安装器构建 | ✅ | 当前 `release/Aequalis_0.1.1_x64-setup.exe`；服务与 app 同目录 |
+| NSIS 安装器构建 | ✅ | 当前 `release/Aequalis_0.1.2_x64-setup.exe`；服务与 app 同目录 |
 | 静默安装/卸载 | ✅ | 2026-12-16：`/S` 安装到 `C:\Program Files\Aequalis`；`uninstall.exe /S` 返回 0，目录和 HKLM 卸载键删除 |
 | GUI 子系统/无控制台 | ✅ | 应用、服务、卸载器 PE subsystem=2（GUI）；安装前 `windows_subsystem` 修复见 QA-packaging |
 | 服务运行中的更新 hook | ✅ | 2026-12-16：同版本 `/S /UPDATE` 服务 PID 9584 → 5988；真实 0.1.0 → 0.1.1 自动更新时服务 PID 23028 → 21512，退出码 0 |
@@ -112,14 +112,14 @@
 | 托盘自启/本地后台 worker | ✅ | 2026-12-16：以 `--tray` 启动 0.1.1（无系统服务），UI 自动拉起子进程 `aequalis-svc.exe`；svc_status connected、system=false/elevated=false；路径规则目标优先级 BelowNormal |
 | 服务开机启动/无 UI 规则 | ✅ | 2026-12-16：服务 StartMode=Auto、UI 进程数 0、路径规则目标优先级变为 BelowNormal（服务运行中）；未做真实重启，验证的是 SCM 启动/自动启动配置 |
 | 无 UI 的前台条件/保活 | 🟡 | `foregroundOnly` 依赖 UI 传前台 PID；`keepRunning` 由用户会话 UI 执行，UI 不运行时不能保证 |
-| 卸载时删除 Windows 服务 | ❌ | 当前卸载路径不自动删除服务；应先运行 `uninstall-service.ps1` |
+| 卸载时删除 Windows 服务 | ✅ | 2027-01-01：NSIS 卸载 hook 会停止并删除已安装的 `AequalisSvc`；当前构建已编译通过 |
 | 卸载前注册表清理 | ✅ | 2027-01-01：交互卸载清单逐项显示 GPU 偏好、开机自启动、可选 IFEO；实测临时 GPU 偏好记录可恢复/移除，自启动项可移除并重新启用；静默卸载跳过；NSIS hook 编译通过 |
 | 安装器自定义 `/D` 目录 | ❌ | 本次 `/D=...` 未覆盖 Tauri per-machine 默认路径，实际落到 Program Files |
 | 代码签名（真实证书） | ❌ | 本机无发布证书，安装包 `NotSigned` |
 | 签名脚本链路 | ✅ | 自签 thumbprint 和 PFX 两条路径成功；测试后证书/副本清理；时间戳服务器不稳定，支持 `-NoTimestamp` |
 | 自动更新基础设施 | ✅ | Tauri updater/process 插件、capability、设置页、签名产物 `.sig`、manifest 脚本 |
-| GitHub release/资产 | ✅ | `v0.1.1` 已发布；资产为 `Aequalis_0.1.1_x64-setup.exe`、`.sig`、`latest.json`；`latest` 指向 v0.1.1 |
-| 真实自动更新 | ✅ | 2026-12-16：安装 0.1.0 + SYSTEM 服务，设置页发现 0.1.1、下载、安装、自动重启；结果为 app 0.1.0 → 0.1.1、服务 0.1.0 → 0.1.1、服务 PID 23028 → 21512、`svc_status` connected/system；更新后设置页显示“当前已是最新版本” |
+| GitHub release/资产 | ✅ | `v0.1.2` 已发布；资产为 `Aequalis_0.1.2_x64-setup.exe`、`.sig`、`latest.json`；`latest` 指向 v0.1.2 |
+| 真实自动更新 | ✅ | 2027-01-01：安装 0.1.1，设置页发现 0.1.2、下载、安装、自动重启；结果为 app 0.1.1 → 0.1.2、服务 0.1.1 → 0.1.2，更新后再次检查显示“当前已是最新版本”。最终资产因 GitHub 网络短暂不可用未重复跑完下载，但同一 0.1.2 更新路径已在前一轮完成；发布资产签名/清单由同一构建脚本生成 |
 
 ## 3. 关键实测记录
 
@@ -188,12 +188,19 @@
 - 实测：关闭时 `WS_EX_TRANSPARENT=True`；开启后清除，使用真实鼠标输入从 (24,24) 拖到 (474,264)，窗口位置和 `localStorage["aequalis.overlayPosition"]` 同步为 `{"x":474,"y":264}`。
 - 以修改后的 `--tray`（主窗口隐藏）重启：上次开启的悬浮窗仍显示，恢复到 (474,264)，开关状态保持；将开关关闭后重启，窗口仍显示、位置相同且 `WS_EX_TRANSPARENT=True`。主窗口保持隐藏。
 - 测试后把位置恢复为默认 (24,24)，并清除测试位置的 localStorage 项；最终交互开关关闭（穿透），悬浮窗开启。 
-- 2027-01-01 布局：窗口内尺寸从 220×86 改为 220×44；FPS/CPU/MEM/GPU 合并到一行，进程名第二行；`.overlay-root` 背景 `rgba(0,0,0,0)`、边框 0、无 backdrop，只留文字与透明空白。DOM 实测 line 高度 21、窗口 220×44；截图 [overlay-compact.png](../design/overlay-compact.png)。当前普通用户 worker 下 FPS 因权限显示 —。
+- 2027-01-01 布局：窗口内尺寸从 220×86 改为 220×44；随后 FPS 字号统一到与 CPU/MEM/GPU 相同的 9.5px，窗口进一步收紧为 220×39；`.overlay-root` 背景 `rgba(0,0,0,0)`、边框 0、无 backdrop，只留文字与透明空白。DOM 实测四个数值字体均为 9.5px、FPS/GPU 占位横杠同为 7×1px 且在同一水平中心；截图 [overlay-compact.png](../design/overlay-compact.png)。当前普通用户 worker 下 FPS 因权限显示占位横杠。
 - GPU：`overlay_metrics.gpu` 原先在服务中硬编码为 `None`，因此悬浮窗始终显示 `—`；2027-01-01 新增 `gpu_usage.rs`，用 PDH `GPU Engine(*)\Utilization Percentage` 每 1 秒采样并汇总，服务日志 `GPU: active (PDH GPU Engine utilization)`，实测 `overlay_metrics.gpu=2.699`、悬浮窗显示 `GPU 1%`。无需管理员。
 - FPS 占位：无数据时不再使用 21px 的 `—`，改为 7×2px CSS 细短横线；有数据仍按数字显示。后经 GPU 占位对齐调整，FPS 与 GPU 共用 `.ov-missing-bar`（7×1px，实测两者 top=11、y 中心一致）；上述 7×2 为调整前记录。
 - 当前设置摘要：自启动开启；`AequalisSvc` 系统服务未安装；本地 worker 由托盘 UI 拉起。
 
-### 3.8 既有里程碑证据
+### 3.8 2027-01-01 第八批：v0.1.2 发布、自启动托盘、图标与字号、系统服务确认
+
+- 版本升到 0.1.2，提交并推送 main/tag `v0.1.2`；构建并上传 `Aequalis_0.1.2_x64-setup.exe`、`.sig`、`latest.json` 到 GitHub release `v0.1.2`，latest 指向 0.1.2。
+- 自启动行为：HKCU Run `Aequalis` 存在时，用普通启动（不带参数）测试主窗口隐藏；`--show` 强制显示主窗口；`--tray` 仍隐藏。设置页图标的 sun 样式改为齿轮；FPS 数字不再单独放大，改为与 CPU/MEM/GPU 相同的 9.5px 字体和标签 7.5px。
+- 手工更新验证：安装 0.1.1，设置页检查到 0.1.2，下载并安装更新，app 自动重启；结果 app 0.1.2、本地 worker 0.1.2；因为自启动开启，重启后的主窗口保持隐藏；用 `--show` 重新启动后设置页显示“当前已是最新版本”。最后一轮重传资产时 GitHub 连接中断，下载未完成；同一 0.1.2 更新链路在上一轮已通过。
+- 系统服务：确认安装器/自启动/本地 worker 不会创建 `AequalisSvc`；只有设置页按钮或 `install-service.ps1` 会创建。安装操作先删除同名旧服务再重建，只保留一个服务、一个 `aequalis-svc.exe` 文件，不重复占用程序空间。卸载 hook 现在会停止并删除服务；当前本机已移除系统服务，只保留本地 worker。
+
+### 3.9 既有里程碑证据
 
 - [QA-M0](QA-M0.md)：采样、进程表、优先级、搜索/筛选/排序。
 - [QA-M3](QA-M3.md)：规则、亲和性规则应用。

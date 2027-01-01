@@ -963,7 +963,13 @@ pub fn run() {
                 });
             }
 
-            let start_hidden = std::env::args().any(|arg| arg == "--tray");
+            // Autostart means "live in the tray". Respect an explicit --show
+            // (used for manual opening/automation); otherwise hide the main
+            // window whenever the HKCU autostart entry exists, even if the app
+            // was launched without the --tray argument.
+            let args: Vec<String> = std::env::args().collect();
+            let start_hidden = !args.iter().any(|arg| arg == "--show")
+                && (args.iter().any(|arg| arg == "--tray") || autostart_get());
             if start_hidden {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -1043,7 +1049,7 @@ pub fn run() {
                 tauri::WebviewUrl::App("index.html".into()),
             )
             .title("Aequalis Overlay")
-            .inner_size(220.0, 44.0)
+            .inner_size(220.0, 34.0)
             .position(24.0, 24.0)
             .decorations(false)
             .transparent(true)

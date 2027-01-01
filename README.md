@@ -26,8 +26,8 @@
 - **CPU Sets**：检查器多选 CPU 瓦片应用/清除；规则支持全部/P 核/E 核预设；账本可撤销。
 - **保持唤醒**：服务与应用线程通过 `SetThreadExecutionState` 阻止系统睡眠（不阻止关屏）。
 - **进程/GPU/线程控制**：挂起/恢复；GPU 优先级（D3DKMT）与适配器偏好；线程级优先级/提升/亲和性；高精度定时器开关。
-- **安装器 / 签名脚本**：`scripts/build-installer.ps1` 构建 NSIS 安装器并携带服务；`scripts/sign-release.ps1` 可对 app/service/installer 签名（需要代码签名证书）；安装器在更新/安装前停止 `AequalisSvc`、完成后再恢复，避免服务 exe 被锁定。交互卸载前会逐项询问是否恢复/移除 Aequalis 写入的 GPU 适配器偏好、自启动项，以及检测到的手动 IFEO 优先级；静默卸载跳过。
-- **发布工程化**：NSIS 安装器已构建并做过静默安装/卸载实测；代码签名脚本用临时自签证书验证过链路，但本机没有发布证书；Tauri updater 已发布 GitHub `v0.1.1`，并实测 0.1.0 → 0.1.1 的发现、下载、安装、服务重启和自动重启；发布包仍未 Authenticode 签名。
+- **安装器 / 签名脚本**：`scripts/build-installer.ps1` 构建 NSIS 安装器并携带服务；`scripts/sign-release.ps1` 可对 app/service/installer 签名（需要代码签名证书）；安装器在更新/安装前停止 `AequalisSvc`、完成后再恢复，避免服务 exe 被锁定；卸载器会停止并删除已安装的服务。AequalisSvc 不会被安装器/自启动自动创建，只有设置按钮或脚本才安装。交互卸载前会逐项询问是否恢复/移除 Aequalis 写入的 GPU 适配器偏好、自启动项，以及检测到的手动 IFEO 优先级；静默卸载跳过。
+- **发布工程化**：NSIS 安装器已构建并做过静默安装/卸载实测；代码签名脚本用临时自签证书验证过链路，但本机没有发布证书；Tauri updater 已发布 GitHub `v0.1.2`，并实测 0.1.1 → 0.1.2 的发现、下载、安装、服务重启和自动重启；发布包仍未 Authenticode 签名。
 - **开机自启 / 后台执行**：设置页可写 HKCU `--tray` UI 自启；UI 启动时自动以当前用户拉起同目录 `aequalis-svc.exe` 本地 worker，无需管理员或系统服务即可在托盘后台执行路径等规则（2026-12-16 实测）。只有希望 UI 完全退出后仍运行或使用 SYSTEM FPS/ETW 时，才需要安装 `AequalisSvc`。`仅前台` 与保活仍需要 UI 托盘。
 - **i18n**：中英切换；静态界面（导航/设置/悬浮窗/进程/检查器/规则/性能/事件/总览）已完成英文翻译，常见服务回执与通知在 UI 边界映射；极少数服务端错误消息仍为中文。
 - **电源叠加 / Gaming Mode**：最大性能叠加不改用户电源计划；前台游戏匹配时自动开启。
@@ -84,8 +84,8 @@
 | [差距清单](docs/06-gap-vs-processlasso.md) | 对照 Process Lasso 的支持/部分支持/未支持功能 |
 | [启用 FPS](docs/enable-fps.md) | 为什么需要管理员/SYSTEM、安装服务、验证与回退 |
 | [发布与启动](docs/QA-packaging.md) | GUI 子系统、无控制台、内嵌前端与发布脚本 |
-| [安装器](release/Aequalis_0.1.1_x64-setup.exe) | NSIS 安装包（app + service 同目录，含 updater 资源） |
-| [GitHub release v0.1.1](https://github.com/Majiko-Z/aequalis/releases/tag/v0.1.1) | 已发布安装器、updater 签名和 latest.json；0.1.0 → 0.1.1 自动更新已实测 |
+| [安装器](release/Aequalis_0.1.2_x64-setup.exe) | NSIS 安装包（app + service 同目录，含 updater 资源） |
+| [GitHub release v0.1.2](https://github.com/Majiko-Z/aequalis/releases/tag/v0.1.2) | 已发布安装器、updater 签名和 latest.json；0.1.1 → 0.1.2 自动更新已实测 |
 | [更新清单脚本](scripts/build-update-manifest.ps1) | 生成无 BOM 的 latest.json（用于 GitHub release） |
 | [ADR-0001](docs/adr/0001-service-architecture.md) | 服务宿主 + 业务进程 |
 | [ADR-0002](docs/adr/0002-sampling-and-events.md) | 采样与事件策略 |

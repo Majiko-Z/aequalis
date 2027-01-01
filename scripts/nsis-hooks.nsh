@@ -68,6 +68,28 @@ Var /GLOBAL AequalisSvcWait
   nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\registry-cleanup.ps1"'
   Pop $0
   AequalisRegistryCleanupSkip:
+
+  ; A system service is optional (FPS/ETW), but an uninstall should not leave
+  ; it behind pointing at removed files. Interactive and silent uninstall both
+  ; stop and delete it when present.
+  nsExec::ExecToStack 'sc.exe query AequalisSvc'
+  Pop $AequalisSvcResult
+  Pop $AequalisSvcOutput
+  ${If} $AequalisSvcResult == 0
+    nsExec::ExecToLog 'sc.exe stop AequalisSvc'
+    StrCpy $AequalisSvcWait 0
+    ${Do}
+      nsExec::ExecToStack 'cmd.exe /c "sc.exe query AequalisSvc | findstr /C:STOPPED"'
+      Pop $AequalisSvcResult
+      Pop $AequalisSvcOutput
+      ${If} $AequalisSvcResult == 0
+        ${ExitDo}
+      ${EndIf}
+      Sleep 500
+      IntOp $AequalisSvcWait $AequalisSvcWait + 1
+    ${LoopWhile} $AequalisSvcWait < 30
+    nsExec::ExecToLog 'sc.exe delete AequalisSvc'
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

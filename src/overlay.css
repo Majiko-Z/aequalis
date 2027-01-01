@@ -40,7 +40,7 @@ html.overlay-mode #root {
 }
 
 .ov-fps b {
-  font-size: 21px;
+  font-size: 17px;
   line-height: 1;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -50,7 +50,7 @@ html.overlay-mode #root {
 .ov-fps b.ov-fps-missing {
   display: flex;
   align-items: center;
-  height: 21px;
+  height: 17px;
 }
 
 .ov-fps b.ov-fps-missing i {

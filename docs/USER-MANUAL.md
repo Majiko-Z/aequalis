@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 版本 | 0.1.1 |
+| 版本 | 0.1.2 |
 | 日期 | 2026-12-16 |
 | 平台 | Windows 10 / 11 x64，WebView2 |
 | 截图 | 来自本机当前构建；部分历史截图已注明 |
@@ -25,14 +25,14 @@ Aequalis 有两种运行身份：
 
 安装包位于：
 
-`release/Aequalis_0.1.1_x64-setup.exe`
+`release/Aequalis_0.1.2_x64-setup.exe`
 
 当前构建的安装包使用 NSIS，包含 `aequalis.exe`、`aequalis-svc.exe` 和 `uninstall.exe`。安装器会把服务二进制放在应用 exe 同目录，这样应用内的“安装为系统服务”能找到它。
 
 静默安装示例：
 
 ```powershell
-.\release\Aequalis_0.1.1_x64-setup.exe /S
+.\release\Aequalis_0.1.2_x64-setup.exe /S
 ```
 
 本机构建实测：静默安装实际落到 `C:\Program Files\Aequalis`；应用、服务、卸载器均为 GUI 子系统；`uninstall.exe /S` 返回 0，并清理安装目录和卸载注册表项。
@@ -77,6 +77,7 @@ Aequalis 有两种运行身份：
 - 真正的退出使用托盘菜单“退出”。
 - 设置页“开机自启动”会写入当前用户的 HKCU 启动项，并带 `--tray` 参数启动，登录后只显示托盘图标。
 - 2026-12-16 实测：开启后注册表值为 `"C:\Users\<user>\AppData\Local\Aequalis\app\aequalis.exe" --tray`，关闭后该值被移除；启动后主窗口隐藏，托盘图标存在。
+- 0.1.2 起，只要 HKCU 启动项存在，普通启动（不带参数）也会默认留在托盘；需要强制显示主窗口可加 `--show`。点击托盘图标仍可显示主窗口。
 - **注意**：这个“开机自启动”只启动 UI 托盘；后台规则由 UI 同目录下自动启动的用户级 `aequalis-svc.exe` worker 执行，不需要安装系统服务。
 
 ### 1.5 后台执行、本地 worker 与系统服务
@@ -87,6 +88,7 @@ Aequalis 有两种运行身份：
 - 2026-12-16 实测：以 `--tray` 启动 0.1.1 时，主窗口隐藏，`aequalis.exe` 自动拉起子进程 `aequalis-svc.exe`；`svc_status` 为 `connected=true, mode=service, system=false, elevated=false`。在此期间创建路径规则并启动目标进程，目标优先级变为 `BelowNormal`。
 - 从托盘菜单“退出”会停止由 UI 拉起的本地 worker；从窗口右上角关闭只会收进托盘，不会停止后台。
 - **可选系统服务**：设置页“安装为系统服务”/`scripts\install-service.ps1` 安装的 `AequalisSvc` 以 LocalSystem、StartType=Automatic 运行；它可以选择不用 UI 就执行服务端规则，主要用于 FPS/ETW、跨用户/管理员权限或希望 UI 完全退出后仍运行。当前版本不再要求安装它才能后台执行路径规则。
+- **系统服务不会被自动安装**：安装器、开机自启和本地 worker 都不会创建 `AequalisSvc`；只有明确点击“安装为系统服务”或运行脚本才会安装。一旦安装，更新会保留它；卸载器现在会停止并删除该服务。
 - 系统服务启动时载入数据库规则并扫描现有进程；本地 worker 同样从用户数据库载入规则。2026-12-16 也实测了 SYSTEM 服务、UI 进程数为 0 时路径规则生效（目标优先级 `BelowNormal`）。
 - 仍然依赖 UI 的能力：
   - **仅当前台时应用**：SYSTEM 服务在 session 0 看不到用户前台窗口，需要 UI 传入前台 PID；UI 完全退出后条件可能无法满足。
@@ -437,16 +439,16 @@ English 模式截图：
 
 ![English 设置页](../design/app-settings-en.png)
 
-### 8.1 更新现状（v0.1.1）
+### 8.1 更新现状（v0.1.2）
 
 - 更新源配置为 `https://github.com/Majiko-Z/aequalis/releases/latest/download/latest.json`。
-- 当前 GitHub 最新 release 为 `v0.1.1`，资产包含 `Aequalis_0.1.1_x64-setup.exe`、`.sig` 和 `latest.json`。
-- 2026-12-16 已做端到端验证：安装 0.1.0 + `AequalisSvc`，在设置页检查到 0.1.1，点击安装后完成下载、安装、服务重启和 app 自动重启；结果 app 0.1.1、服务 0.1.1，更新后再次检查显示“当前已是最新版本”。
-- 当前 0.1.1 的 updater 使用 `quiet` 安装模式；NSIS 安装器不再显示语言选择对话框。之前的“Installer Language”阻塞已修复。
+- 当前 GitHub 最新 release 为 `v0.1.2`，资产包含 `Aequalis_0.1.2_x64-setup.exe`、`.sig` 和 `latest.json`。
+- 2027-01-01 已做端到端验证：安装 0.1.1，在设置页检查到 0.1.2，点击安装后完成下载、安装、服务重启和 app 自动重启；结果 app 0.1.2、服务 0.1.2，更新后再次检查显示“当前已是最新版本”。更新后的 app 因自启动开启而自动留在托盘，`--show` 可强制显示主窗口。
+- 当前 0.1.2 的 updater 使用 `quiet` 安装模式；NSIS 安装器不再显示语言选择对话框。之前的“Installer Language”阻塞已修复。
 - 如果刚替换 release 资产后检查更新失败，先等待几分钟（GitHub CDN 可能缓存旧重定向）再重试；`latest.json` 必须是**无 BOM 的 UTF-8 JSON**。
 - 发布包仍未 Authenticode 签名，Windows 可能提示未知发布者。
 
-![v0.1.1 系统服务模式下的更新检查](../design/update-011.png)
+![v0.1.2 更新检查](../design/update-012.png)
 
 ### 8.2 托盘菜单语言
 
@@ -459,21 +461,22 @@ English 模式截图：
 ![悬浮窗（紧凑透明布局）](../design/overlay-compact.png)
 
 - 透明、置顶的小窗，默认位于屏幕左上角；无背景填色、无可见边框，只保留文字和透明空白。
-- 新布局把 FPS、CPU、MEM、GPU 放在同一行，进程名在第二行，窗口内尺寸从 220×86 缩到 220×44，行间距最小化。
+- 新布局把 FPS、CPU、MEM、GPU 放在同一行，进程名在第二行，窗口内尺寸从 220×86 缩到 220×39，行间距最小化。四个数值使用相同的 9.5px 字体和标签样式；FPS 不再单独放大。
 - 显示 FPS、CPU、MEM、GPU、当前前台进程。
 - FPS/GPU 没有数据时使用同一种细短横杠占位（7×1px，同一水平基线），不会再出现长横杠；有数值时显示数字。
-- CPU/MEM 来自系统采样；GPU 来自 Windows `GPU Engine(*)\Utilization Percentage` 性能计数器，每 1 秒汇总一次，不需要管理员。GPU 没有数据时显示 `—`。
+- CPU/MEM 来自系统采样；GPU 来自 Windows `GPU Engine(*)\Utilization Percentage` 性能计数器，每 1 秒汇总一次，不需要管理员。GPU 没有数据时也显示同一短横杠。
 - 从设置页或托盘菜单显示/隐藏。
 - 设置页“悬浮窗可拖动”开关：
   - 开启：按住悬浮窗拖动，松开后保存位置；
   - 关闭：鼠标穿透，点击落到下面的游戏/窗口（不可操作，因此也固定在该位置）。
 - 拖动后的位置、交互开关和“是否显示”都会保存；下次应用启动（包括 `--tray` 自启）时恢复。如果上次悬浮窗是开启的，这次启动会重新显示。
-- FPS 使用服务的内核 ETW Present 事件统计，需要服务以管理员/SYSTEM 运行；普通用户运行服务时显示 `—`。可安装系统服务，或按 [启用 FPS](enable-fps.md) 用管理员终端运行服务。
+- FPS 使用服务的内核 ETW Present 事件统计，需要服务以管理员/SYSTEM 运行；普通用户运行服务时显示短横杠。可安装系统服务，或按 [启用 FPS](enable-fps.md) 用管理员终端运行服务。
+- FPS 在“数字 ↔ 短横杠”间切换的原因：数字只在服务以管理员/SYSTEM 运行、且当前前台应用自身产生 Present 事件时才有；服务未安装/停止、服务刚切换、前台换成浏览器等多进程 GPU 应用（Present 来自 GPU 子进程）或没有 Present 事件时，`fps` 返回 null，悬浮窗就显示占位短横杠。这是可用性变化，不是布局随机变化。
 - 独占全屏游戏可能盖住悬浮窗；无边框窗口正常。
 - 本机系统服务实测显示 `ETW: active` 与 `FPS: active`；普通权限 UI 可连接 SYSTEM 服务。服务只接受与服务同目录的 `aequalis.exe`，不要把 UI 复制到其他目录后去连接已安装的系统服务。
-- 本机 0.1.1 + SYSTEM 服务实测：将 **Windows Terminal**（GPU 渲染的前台应用）置于前台时，`overlay_metrics.fps` 返回约 1.9–5.5；当前 0.1.1 服务 ETW/FPS 均为 active。
+- 本机 0.1.1 + SYSTEM 服务历史实测：将 **Windows Terminal**（GPU 渲染的前台应用）置于前台时，`overlay_metrics.fps` 返回约 1.9–5.5；当时 0.1.1 服务 ETW/FPS 均为 active。当前发布机没有安装系统服务。
 - Chrome 置于前台时 `fps` 为 null：Chrome 的 Present 事件来自其 GPU 子进程，而当前 FPS 计数器只绑定前台 PID；这是现版本对多进程 GPU 应用的限制。Windows Terminal、游戏等由前台进程自身呈现的应用可正常计数。
-- 上面的截图是当前本机普通用户 worker 模式：FPS 显示 `—`（内核 ETW 需要管理员/SYSTEM）；CPU/MEM/GPU 与进程名仍正常显示。示例中的 120 FPS 是历史 RTSS 合成回退测试数据，不是实时游戏帧率。
+- 上面的截图是当前本机普通用户 worker 模式：FPS 显示短横杠（内核 ETW 需要管理员/SYSTEM）；CPU/MEM/GPU 与进程名仍正常显示。历史 RTSS 合成测试中的 120 FPS 不属于当前实时读数。
 
 ---
 
@@ -511,7 +514,7 @@ English 模式截图：
   - 开机自启动 HKCU Run `Aequalis`：默认勾选；
   - 选择“清理所选并继续卸载”或“全部保留”；静默卸载跳过此提示。
 - 清单不会删除规则数据库、事件账本或本地规则；它只处理上述注册表项。
-- 卸载应用前，如果已安装系统服务，仍建议先卸载系统服务；当前卸载 hook 没有自动删除系统服务。
+- 卸载器会在移除文件前停止并删除已安装的 `AequalisSvc`（无论交互还是静默卸载）；若服务未安装则跳过。若服务停止失败，仍可先运行 `scripts\uninstall-service.ps1` 再卸载。
 - 本机构建已实测：
   - 无服务状态静默安装/卸载；
   - 服务运行状态 `/S /UPDATE` 更新，服务 PID 从 9584 变为 5988，退出码 0。
@@ -546,7 +549,7 @@ $env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
 | --- | --- | --- |
 | 显示“本地采样” | `aequalis-svc.exe` 未运行、命名管道未连接 | 启动服务；或点击设置页安装系统服务 |
 | 显示“服务未连接” | 服务被停止、权限或管道问题 | 查看 `svc.log`；重启 `aequalis-svc.exe`；安装服务模式 |
-| FPS 显示 `—` | 服务不是管理员/SYSTEM，ETW 无法启动 | 安装系统服务并确认系统服务身份 |
+| FPS 显示短横杠 | 服务不是管理员/SYSTEM，ETW 无法启动 | 安装系统服务并确认系统服务身份 |
 | 某进程优先级/亲和性按钮禁用 | 系统关键进程、权限不足、受保护 | 以系统服务运行；不要对系统关键进程强制修改 |
 | 挂起/恢复失败 | 目标受保护、无权限或服务状态不同步 | 检查访问/系统关键状态；服务重启后以实际进程状态为准 |
 | GPU 优先级设置失败 | 目标没有 GPU 上下文 | 只对 GPU 进程设置；`cmd.exe` 等无 GPU 上下文进程会失败 |
@@ -582,7 +585,7 @@ $env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
 
 ## 14. 已知限制
 
-- **自动更新**：0.1.0 → 0.1.1 已通过 GitHub v0.1.1 端到端验证；发布包还未用真实 Authenticode 证书签名。
+- **自动更新**：0.1.1 → 0.1.2 已通过 GitHub v0.1.2 端到端验证；发布包还未用真实 Authenticode 证书签名。
 - **代码签名**：没有发布证书；安装包当前未签名。自签测试仅验证脚本。
 - **FPS/ETW**：SYSTEM 服务下 `ETW/FPS active` 已验证；普通用户服务下不可用。Windows Terminal 前台实测约 1.9–5.5；Chrome 等多进程 GPU 应用因 Present 来自 GPU 子进程，当前显示 null。
 - **游戏模式**：配置/代码路径，未用真实游戏前台切换验收。
@@ -596,7 +599,8 @@ $env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
 - **导出/导入**：规则导入不按名称去重；没有设置/账本导入导出。
 - **i18n**：少数服务端错误/诊断消息仍可能中文；托盘菜单固定中文；用户数据不翻译。
 - **界面键盘**：`↑/↓` 选择提示没有方向键绑定。
-- **卸载**：当前卸载路径不会自动删除 `AequalisSvc`；请先卸载服务。
+- **卸载**：卸载器会自动停止并删除 `AequalisSvc`；如果删除失败，请手动运行 `scripts\uninstall-service.ps1`。
+- **系统服务来源**：服务不会自动安装；只有点击设置中的“安装为系统服务”或运行脚本才会创建。
 - **历史与诊断**：没有 5 分钟到 7 天历史曲线、进程图标、CSV 导出、诊断包。
 
 功能验证细节见 [功能验证记录](VERIFICATION.md)，各里程碑的原始测试见 [QA-M0](QA-M0.md) 到 [QA-M9](QA-M9.md)。
@@ -605,7 +609,7 @@ $env:AEQUALIS_CERT_THUMBPRINT = "<thumbprint>"
 
 ## 15. 版本与反馈
 
-- 版本：0.1.1。
+- 版本：0.1.2。
 - 当前本机环境：Windows build 10.0.26300 x64，WebView2 158，16 逻辑核（4 P 核 + 12 E 核），平衡电源计划。
 - 本手册中的“已验证”只代表当前工作区构建和本机环境；不同 Windows 版本、进程保护、反作弊、GPU 驱动和权限会改变可操作性。
 - 发布前请准备真实代码签名证书、GitHub release 和更新 manifest；发布流程和限制见 [QA-M9](QA-M9.md) 与 [QA-packaging](QA-packaging.md)。
